@@ -1,7 +1,7 @@
 //! TTS 模型清单、下载源校验、SHA256 校验安装与移除。
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -908,21 +908,46 @@ fn download_with_offset(
 }
 
 pub(super) fn run(
-    mut command: Command,
+    command: Command,
     size: Option<&Path>,
     base_bytes: u64,
     total_bytes: u64,
     progress: &Progress,
     timeout: Duration,
 ) -> Result<(), String> {
+    run_with_activity(
+        command,
+        size,
+        base_bytes,
+        total_bytes,
+        progress,
+        timeout,
+        None,
+        |_| {},
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_with_activity(
+    mut command: Command,
+    size: Option<&Path>,
+    base_bytes: u64,
+    total_bytes: u64,
+    progress: &Progress,
+    timeout: Duration,
+    stall_timeout: Option<Duration>,
+    mut on_line: impl FnMut(&str),
+) -> Result<(), String> {
     progress.ensure_running()?;
-    let mut stderr = tempfile::tempfile().map_err(|error| error.to_string())?;
-    let child_stderr = stderr.try_clone().map_err(|error| error.to_string())?;
+    let stderr_file = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
+    let child_stderr = stderr_file.reopen().map_err(|error| error.to_string())?;
+    let mut reader = stderr_file.reopen().map_err(|error| error.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    reset_child_signals(&mut command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -930,10 +955,40 @@ pub(super) fn run(
         .spawn()
         .map_err(|error| error.to_string())?;
     let start = Instant::now();
+    let mut last_activity = start;
+    let mut last_bytes = size.and_then(|path| fs::metadata(path).ok().map(|m| m.len()));
+    let mut pending = Vec::new();
+    let mut tail = Vec::new();
+
     loop {
+        drain_stderr(
+            &mut reader,
+            &mut pending,
+            &mut tail,
+            &mut on_line,
+            &mut last_activity,
+        );
+        if let Some(path) = size {
+            let bytes = fs::metadata(path).map_or(0, |metadata| metadata.len());
+            if last_bytes != Some(bytes) {
+                last_bytes = Some(bytes);
+                last_activity = Instant::now();
+            }
+            progress.set_bytes(base_bytes.saturating_add(bytes), total_bytes);
+        }
         let state = progress.ensure_running().and_then(|()| {
             if start.elapsed() >= timeout {
                 Err("模型安装超时".into())
+            } else if stall_timeout.is_some_and(|limit| last_activity.elapsed() >= limit) {
+                let detail = summarize_stderr_tail(&tail);
+                Err(format!(
+                    "任务长时间无响应已中止{}",
+                    if detail.is_empty() {
+                        String::new()
+                    } else {
+                        format!("（最后阶段：{detail}）")
+                    }
+                ))
             } else {
                 Ok(())
             }
@@ -943,40 +998,136 @@ pub(super) fn run(
             return Err(error);
         }
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
-                let mut detail = Vec::new();
-                if let Ok(meta) = stderr.metadata()
-                    && stderr
-                        .seek(SeekFrom::Start(meta.len().saturating_sub(2048)))
-                        .is_ok()
-                {
-                    let _ = stderr.take(2048).read_to_end(&mut detail);
+                drain_stderr(
+                    &mut reader,
+                    &mut pending,
+                    &mut tail,
+                    &mut on_line,
+                    &mut last_activity,
+                );
+                if !pending.is_empty() {
+                    let line = String::from_utf8_lossy(&pending);
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        on_line(trimmed);
+                    }
+                    pending.clear();
                 }
-                let detail = String::from_utf8_lossy(&detail);
+                if status.success() {
+                    return Ok(());
+                }
+                let detail = summarize_stderr_tail(&tail);
                 return Err(format!(
                     "{}失败（{status}）{}",
                     progress.text(),
-                    if detail.trim().is_empty() {
+                    if detail.is_empty() {
                         String::new()
                     } else {
-                        format!("：{}", detail.trim())
+                        format!("：{detail}")
                     }
                 ));
             }
-            Ok(None) => {
-                if let Some(path) = size {
-                    let bytes = fs::metadata(path).map_or(0, |metadata| metadata.len());
-                    progress.set_bytes(base_bytes.saturating_add(bytes), total_bytes);
-                }
-                std::thread::sleep(Duration::from_millis(80));
-            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(80)),
             Err(error) => {
                 stop_command(&mut child);
                 return Err(error.to_string());
             }
         }
     }
+}
+
+fn drain_stderr(
+    reader: &mut fs::File,
+    pending: &mut Vec<u8>,
+    tail: &mut Vec<u8>,
+    on_line: &mut impl FnMut(&str),
+    last_activity: &mut Instant,
+) {
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                *last_activity = Instant::now();
+                let slice = &chunk[..count];
+                tail.extend_from_slice(slice);
+                if tail.len() > 2048 {
+                    let excess = tail.len() - 2048;
+                    tail.drain(..excess);
+                }
+                for &byte in slice {
+                    if byte == b'\n' || byte == b'\r' {
+                        if !pending.is_empty() {
+                            let line = String::from_utf8_lossy(pending);
+                            let trimmed = line.trim();
+                            if !trimmed.is_empty() {
+                                on_line(trimmed);
+                            }
+                            pending.clear();
+                        }
+                    } else if pending.len() < 4096 {
+                        pending.push(byte);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn summarize_stderr_tail(tail: &[u8]) -> String {
+    let text = String::from_utf8_lossy(tail);
+    let lines = text
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    let picked = lines
+        .iter()
+        .rev()
+        .find(|line| {
+            !line.starts_with("Downloading ")
+                && !line.starts_with("Downloaded ")
+                && !line.starts_with("Using Python ")
+        })
+        .or_else(|| lines.last())
+        .copied()
+        .unwrap_or_default();
+    let collapsed = picked.split_whitespace().collect::<Vec<_>>().join(" ");
+    const MAX_CHARS: usize = 120;
+    let mut end = collapsed.len();
+    for (idx, (byte_idx, _)) in collapsed.char_indices().enumerate() {
+        if idx == MAX_CHARS {
+            end = byte_idx;
+            break;
+        }
+    }
+    if end < collapsed.len() {
+        format!("{}…", &collapsed[..end])
+    } else {
+        collapsed
+    }
+}
+
+pub(super) fn reset_child_signals(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // GPUI / async-process 后台线程可能屏蔽或忽略 SIGCHLD，子进程（如 uv）收不到该信号会在等待孙进程时僵死。
+        unsafe {
+            command.pre_exec(|| {
+                let mut set = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+                if libc::sigemptyset(set.as_mut_ptr()) == 0 {
+                    let set = set.assume_init();
+                    let _ = libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
+                }
+                let _ = libc::signal(libc::SIGCHLD, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = command;
 }
 
 fn stop_command(child: &mut std::process::Child) {
@@ -1062,5 +1213,49 @@ mod tests {
         fs::write(target.join("cosyvoice3.yaml"), b"{}").unwrap();
         assert!(publish_model(&staged, &target).is_err());
         assert_eq!(fs::read(target.join("cosyvoice3.yaml")).unwrap(), b"{}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_with_activity_clears_blocked_sigchld_for_child() {
+        let mut mask = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+        let mut prev = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+        unsafe {
+            assert_eq!(libc::sigemptyset(mask.as_mut_ptr()), 0);
+            assert_eq!(libc::sigaddset(mask.as_mut_ptr(), libc::SIGCHLD), 0);
+            assert_eq!(
+                libc::pthread_sigmask(libc::SIG_BLOCK, mask.as_ptr(), prev.as_mut_ptr()),
+                0
+            );
+        }
+        let prev = unsafe { prev.assume_init() };
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "if command -v python3 >/dev/null 2>&1; then python3 -c 'import signal, sys; sys.exit(0 if signal.SIGCHLD not in signal.pthread_sigmask(signal.SIG_BLOCK, set()) else 1)'; fi",
+        ]);
+        let progress = Progress::default();
+        let result = run_with_activity(
+            cmd,
+            None,
+            0,
+            0,
+            &progress,
+            Duration::from_secs(10),
+            None,
+            |_| {},
+        );
+        unsafe {
+            let _ = libc::pthread_sigmask(libc::SIG_SETMASK, &prev, std::ptr::null_mut());
+        }
+        assert!(result.is_ok(), "unexpected error: {result:?}");
+    }
+
+    #[test]
+    fn stderr_summary_keeps_single_concise_line() {
+        let log = b"Using Python 3.11\nResolved 109 packages\nDownloading torch\nDownloading numpy\nBuilding pyworld==0.3.5\n";
+        let summary = summarize_stderr_tail(log);
+        assert_eq!(summary, "Building pyworld==0.3.5");
+        assert!(!summary.contains('\n'));
     }
 }

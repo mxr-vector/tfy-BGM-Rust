@@ -5993,6 +5993,7 @@ dependencies = [
  "http",
  "httparse",
  "image",
+ "libc",
  "libloading",
  "notify",
  "objc2",

@@ -410,6 +410,7 @@ impl Workspace {
                     Ok(Completion::BuiltinReference { .. }) => {}
                     Err(error) => state.status = Some(error),
                 }
+                state.refresh_model();
                 if let Err(error) = job.ensure_running() {
                     state.status = Some(error);
                 }
@@ -847,6 +848,11 @@ impl Workspace {
                 "缺推理库".into(),
                 false,
                 "模型文件已就绪，需先安装通用推理库（sherpa-onnx 2.0.2）".into(),
+            ),
+            Ok(()) if show_runtime && !runtime_ready => (
+                "缺运行环境".into(),
+                false,
+                "模型文件已就绪，需先准备 CosyVoice3 本地运行环境".into(),
             ),
             Ok(()) => ("已就绪".into(), true, "文件已就绪，生成时会加载模型".into()),
             Err(error) => ("未就绪".into(), false, error.clone()),
@@ -1505,6 +1511,7 @@ impl Workspace {
             .or(status)
             .or_else(|| action.as_ref().map(|(_, _, hint, _)| hint.clone()))
             .unwrap_or_default();
+        let hint = hint.split_whitespace().collect::<Vec<_>>().join(" ");
         let show_model_settings = sherpa_missing && sherpa_install.is_none();
         let show_task_row = !hint.is_empty() || show_model_settings || stop_other_preview;
 
@@ -1601,6 +1608,8 @@ impl Workspace {
                             div()
                                 .flex_1()
                                 .min_w(px(0.))
+                                .max_h(px(40.))
+                                .overflow_hidden()
                                 .text_sm()
                                 .text_color(theme_color(MUTED))
                                 .line_clamp(2)

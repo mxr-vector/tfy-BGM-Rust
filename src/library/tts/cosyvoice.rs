@@ -19,12 +19,17 @@ const SAMPLE_RATE: u32 = 24_000;
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const ENV_CHECK_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const SETUP_COMMAND_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const SETUP_STALL_TIMEOUT: Duration = Duration::from_secs(180);
 const GENERATE_TIMEOUT: Duration = Duration::from_secs(300);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const STDERR_LIMIT: usize = 16 * 1024;
 const FRAME_LIMIT: usize = 16 * 1024;
 const FRAME_PREFIX: &[u8] = b"TFY_COSYVOICE ";
 const RUNTIME_COMMIT: &str = "24c9212";
+const UV_VERSION: &str = "0.9.26";
+const ALIYUN_PYPI_INDEX: &str = "https://mirrors.aliyun.com/pypi/simple";
+const ALIYUN_PYPI_PACKAGES: &str = "https://mirrors.aliyun.com/pypi/packages/";
+const PYPI_PACKAGES_PREFIX: &str = "https://files.pythonhosted.org/packages/";
 
 const PYTHON_WORKER: &str = include_str!("cosyvoice_worker.py");
 
@@ -88,6 +93,91 @@ pub fn runtime_ready(models_root: &Path) -> bool {
         && fs::read_to_string(marker_file(&cache)).is_ok_and(|value| value.trim() == RUNTIME_COMMIT)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct UvArtifact {
+    url: &'static str,
+    sha256: &'static str,
+    executable: &'static str,
+}
+
+fn target_environment() -> &'static str {
+    #[cfg(target_env = "musl")]
+    {
+        "musl"
+    }
+    #[cfg(target_env = "gnu")]
+    {
+        "gnu"
+    }
+    #[cfg(target_env = "msvc")]
+    {
+        "msvc"
+    }
+    #[cfg(not(any(target_env = "musl", target_env = "gnu", target_env = "msvc")))]
+    {
+        "none"
+    }
+}
+
+fn uv_artifact(os: &str, arch: &str, environment: &str) -> Option<UvArtifact> {
+    match (os, arch, environment) {
+        ("windows", "x86_64", _) => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/07/5d/eb80c6eff2a9f7d5cf35ec84fda323b74aa0054145db28baf72d35a7a301/uv-0.9.26-py3-none-win_amd64.whl",
+            sha256: "0315fc321f5644b12118f9928086513363ed9b29d74d99f1539fda1b6b5478ab",
+            executable: "uv.exe",
+        }),
+        ("windows", "aarch64", _) => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/ed/9d/3b2631931649b1783f5024796ca8ad2b42a01a829b9ce1202d973cc7bce5/uv-0.9.26-py3-none-win_arm64.whl",
+            sha256: "344ff38749b6cd7b7dfdfb382536f168cafe917ae3a5aa78b7a63746ba2a905b",
+            executable: "uv.exe",
+        }),
+        ("macos", "x86_64", _) => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/a5/8b/68ac5825a615a8697e324f52ac0b92feb47a0ec36a63759c5f2931f0c3a0/uv-0.9.26-py3-none-macosx_10_12_x86_64.whl",
+            sha256: "b815e3b26eeed00e00f831343daba7a9d99c1506883c189453bb4d215f54faac",
+            executable: "uv",
+        }),
+        ("macos", "aarch64", _) => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/0d/a2/664a338aefe009f6e38e47455ee2f64a21da7ad431dbcaf8b45d8b1a2b7a/uv-0.9.26-py3-none-macosx_11_0_arm64.whl",
+            sha256: "1b012e6c4dfe767f818cbb6f47d02c207c9b0c82fee69a5de6d26ffb26a3ef3c",
+            executable: "uv",
+        }),
+        ("linux", "x86_64", "gnu") => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/38/16/a07593a040fe6403c36f3b0a99b309f295cbfe19a1074dbadb671d5d4ef7/uv-0.9.26-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            sha256: "b7e89798bd3df7dcc4b2b4ac4e2fc11d6b3ff4fe7d764aa3012d664c635e2922",
+            executable: "uv",
+        }),
+        ("linux", "x86_64", "musl") => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/6b/e2/be683e30262f2cf02dcb41b6c32910a6939517d50ec45f502614d239feb7/uv-0.9.26-py3-none-musllinux_1_1_x86_64.whl",
+            sha256: "25278f9298aa4dade38241a93d036739b0c87278dcfad1ec1f57e803536bfc49",
+            executable: "uv",
+        }),
+        ("linux", "aarch64", "gnu" | "musl") => Some(UvArtifact {
+            url: "https://files.pythonhosted.org/packages/ba/3d/b8186a7dec1346ca4630c674b760517d28bffa813a01965f4b57596bacf3/uv-0.9.26-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl",
+            sha256: "ea296b700d7c4c27acdfd23ffaef2b0ecdd0aa1b58d942c62ee87df3b30f06ac",
+            executable: "uv",
+        }),
+        _ => None,
+    }
+}
+
+fn aliyun_package_url(url: &str) -> Option<String> {
+    url.strip_prefix(PYPI_PACKAGES_PREFIX)
+        .map(|rest| format!("{ALIYUN_PYPI_PACKAGES}{rest}"))
+}
+
+fn managed_uv_path(cache: &Path, executable: &str) -> PathBuf {
+    let platform = format!(
+        "{}-{}-{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        target_environment()
+    );
+    cache
+        .join("uv")
+        .join(format!("uv-{UV_VERSION}-{platform}"))
+        .join(executable)
+}
+
 fn uv_path() -> Option<PathBuf> {
     let shell_paths = env::var_os("PATH");
     let local = dirs::home_dir().map(|directory| directory.join(".local/bin/uv"));
@@ -105,6 +195,122 @@ fn uv_path() -> Option<PathBuf> {
             .map(|path| path.join("uv")),
     )
     .find(|path| path.is_absolute() && path.is_file())
+}
+
+fn download_managed_uv(
+    cache: &Path,
+    artifact: &UvArtifact,
+    progress: &Progress,
+) -> Result<PathBuf, String> {
+    let dest = managed_uv_path(cache, artifact.executable);
+    if dest.is_file() {
+        return Ok(dest);
+    }
+    let parent = dest.parent().ok_or("uv 安装目录无效")?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let staging = tempfile::tempdir_in(parent).map_err(|error| error.to_string())?;
+    let wheel = staging.path().join("uv.whl");
+
+    progress.set(format!("正在下载托管运行工具 uv {UV_VERSION}…"));
+    let mut urls = vec![artifact.url.to_owned()];
+    if let Some(mirror) = aliyun_package_url(artifact.url) {
+        urls.push(mirror);
+    }
+    let mut last_error = String::new();
+    let mut downloaded = false;
+    for url in &urls {
+        progress.ensure_running()?;
+        let _ = fs::remove_file(&wheel);
+        match models::download(url, &wheel, progress) {
+            Ok(()) => {
+                let actual_len = fs::metadata(&wheel).map_or(0, |meta| meta.len());
+                match verify_sha256(&wheel, artifact.sha256, actual_len) {
+                    Ok(()) => {
+                        downloaded = true;
+                        break;
+                    }
+                    Err(error) => last_error = format!("uv 校验失败：{error}"),
+                }
+            }
+            Err(error) => last_error = error,
+        }
+        progress.set(format!("正在尝试备用镜像下载 uv {UV_VERSION}…"));
+    }
+    if !downloaded {
+        return Err(last_error);
+    }
+
+    let entry = format!("uv-{UV_VERSION}.data/scripts/{}", artifact.executable);
+    let extract_dir = staging.path().join("extract");
+    fs::create_dir_all(&extract_dir).map_err(|error| error.to_string())?;
+    let extracted_bin = if cfg!(target_os = "linux") {
+        let mut unzip = Command::new("unzip");
+        unzip
+            .args(["-j", "-o"])
+            .arg(&wheel)
+            .arg(&entry)
+            .arg("-d")
+            .arg(&extract_dir);
+        models::run(unzip, None, 0, 0, progress, Duration::from_secs(60))?;
+        extract_dir.join(artifact.executable)
+    } else {
+        let tar_bin = if cfg!(windows) {
+            "tar.exe"
+        } else {
+            "/usr/bin/tar"
+        };
+        let mut tar = Command::new(tar_bin);
+        tar.arg("-xf")
+            .arg(&wheel)
+            .arg("-C")
+            .arg(&extract_dir)
+            .arg(&entry);
+        models::run(tar, None, 0, 0, progress, Duration::from_secs(60))?;
+        extract_dir.join(&entry)
+    };
+    if !extracted_bin.is_file() {
+        return Err("uv 安装包中缺少可执行文件".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&extracted_bin, fs::Permissions::from_mode(0o755))
+            .map_err(|error| error.to_string())?;
+    }
+    if dest.exists() {
+        let _ = fs::remove_file(&dest);
+    }
+    fs::rename(&extracted_bin, &dest).map_err(|error| error.to_string())?;
+    Ok(dest)
+}
+
+fn ensure_uv(cache: &Path, progress: &Progress) -> Result<PathBuf, String> {
+    if let Some(override_path) = env::var_os("TFY_COSYVOICE_UV")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    {
+        if override_path.is_absolute() && override_path.is_file() {
+            return Ok(override_path);
+        }
+        return Err("TFY_COSYVOICE_UV 须指向存在的 uv 绝对路径".into());
+    }
+    if let Some(artifact) = uv_artifact(
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        target_environment(),
+    ) {
+        match download_managed_uv(cache, &artifact, progress) {
+            Ok(path) => return Ok(path),
+            Err(error) => {
+                progress.ensure_running()?;
+                if let Some(system_uv) = uv_path() {
+                    return Ok(system_uv);
+                }
+                return Err(format!("无法自动准备 uv {UV_VERSION}：{error}"));
+            }
+        }
+    }
+    uv_path().ok_or_else(|| "找不到 uv。请安装 uv（如 brew install uv）后重试环境准备".into())
 }
 
 fn prepare_code(home: &Path, progress: &Progress) -> Result<(), String> {
@@ -168,6 +374,158 @@ fn prepare_code(home: &Path, progress: &Progress) -> Result<(), String> {
     fs::rename(&staged_home, home).map_err(|error| format!("无法保存 CosyVoice 运行代码：{error}"))
 }
 
+fn ensure_build_tools() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let has_dev_dir = Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !has_dev_dir || !Path::new("/usr/bin/c++").is_file() {
+            return Err(
+                "安装 CosyVoice3 音频依赖（pyworld）需要 Apple Command Line Tools。请打开“终端”运行 xcode-select --install，安装完成后点击重试。"
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn cleanup_stale_builds(uv_cache: &Path) {
+    let builds = uv_cache.join("builds-v0");
+    let Ok(entries) = fs::read_dir(builds) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(".tmp") {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(path);
+        } else {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn has_custom_pypi_index() -> bool {
+    ["UV_INDEX_URL", "UV_DEFAULT_INDEX"]
+        .into_iter()
+        .any(|key| env::var_os(key).is_some_and(|value| !value.is_empty()))
+}
+
+#[derive(Default)]
+struct UvInstallProgress {
+    total: u64,
+    completed: u64,
+}
+
+impl UvInstallProgress {
+    fn handle_line(&mut self, line: &str, progress: &Progress) {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Using Python ") {
+            progress.set("正在解析 CosyVoice3 依赖列表…");
+            return;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Resolved ") {
+            if let Some(count) = rest
+                .split_whitespace()
+                .next()
+                .and_then(|token| token.parse::<u64>().ok())
+                .filter(|&count| count > 0)
+            {
+                self.total = count;
+                self.completed = 0;
+                progress.set_download(
+                    format!("已解析 {count} 个依赖，正在准备下载与安装…"),
+                    0,
+                    count,
+                );
+            }
+            return;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Downloading ") {
+            let pkg = rest.split_whitespace().next().unwrap_or("依赖包");
+            progress.set_download(
+                format!("正在下载 CosyVoice3 依赖：{pkg}"),
+                self.completed,
+                self.total,
+            );
+            return;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Downloaded ") {
+            let pkg = rest.split_whitespace().next().unwrap_or("依赖包");
+            self.completed = self.completed.saturating_add(1).min(self.total.max(1));
+            progress.set_download(format!("已下载依赖：{pkg}"), self.completed, self.total);
+            return;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Building ") {
+            let pkg = rest.split_whitespace().next().unwrap_or("依赖包");
+            progress.set_download(
+                format!("正在编译 CosyVoice3 依赖：{pkg}（首次约需 1 分钟）…"),
+                self.completed,
+                self.total,
+            );
+            return;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Built ") {
+            let pkg = rest.split_whitespace().next().unwrap_or("依赖包");
+            self.completed = self.completed.saturating_add(1).min(self.total.max(1));
+            progress.set_download(format!("已编译依赖：{pkg}"), self.completed, self.total);
+            return;
+        }
+        if trimmed.starts_with("Prepared ") {
+            let total = self.total.max(1);
+            progress.set_download("依赖已准备完成，正在写入 Python 环境…", total, total);
+            return;
+        }
+        if trimmed.starts_with("Installed ") {
+            let total = self.total.max(1);
+            progress.set_download("依赖安装完成，正在检查运行环境…", total, total);
+        }
+    }
+}
+
+fn install_python_deps(
+    uv: &Path,
+    python: &Path,
+    uv_cache: &Path,
+    index_url: Option<&str>,
+    progress: &Progress,
+) -> Result<(), String> {
+    cleanup_stale_builds(uv_cache);
+    let mut install = bgm_core::process::command(uv);
+    install.args(["pip", "install", "--python"]).arg(python);
+    if let Some(index) = index_url {
+        install.args(["--default-index", index]);
+    }
+    install
+        .args(["torch==2.3.1", "torchaudio==2.3.1", "onnxruntime==1.23.2"])
+        .args(COSYVOICE_COMMON_PACKAGES)
+        .env("UV_CACHE_DIR", uv_cache)
+        .env("UV_CONCURRENT_BUILDS", "1")
+        .env("UV_HTTP_TIMEOUT", "60")
+        .env("UV_HTTP_RETRIES", "5");
+
+    let mut parser = UvInstallProgress::default();
+    models::run_with_activity(
+        install,
+        None,
+        0,
+        0,
+        progress,
+        SETUP_COMMAND_TIMEOUT,
+        Some(SETUP_STALL_TIMEOUT),
+        |line| parser.handle_line(line, progress),
+    )
+}
+
 pub fn prepare_runtime(
     models_root: &Path,
     model_dir: Option<&Path>,
@@ -189,13 +547,14 @@ pub fn prepare_runtime(
         prepare_code(&home, progress)?;
     }
 
-    let uv = uv_path().ok_or("找不到 uv。请安装 uv（如 brew install uv）后重试环境准备")?;
+    ensure_build_tools()?;
+    let uv = ensure_uv(&cache, progress)?;
     let python = runtime_python(&cache);
     let venv_dir = cache.join("venv");
     let uv_cache = cache.join("uv-cache");
     let python_install_dir = cache.join("python");
 
-    if !python.is_file() {
+    if !python.is_file() || !venv_dir.join("pyvenv.cfg").is_file() {
         let _ = fs::remove_dir_all(&venv_dir);
         progress.set("正在准备 Python 3.11 虚拟环境…");
         let mut create = bgm_core::process::command(&uv);
@@ -205,13 +564,30 @@ pub fn prepare_runtime(
             .env("UV_CACHE_DIR", &uv_cache);
         if models::run(create, None, 0, 0, progress, Duration::from_secs(45)).is_err() {
             progress.ensure_running()?;
+            progress.set("正在下载 Python 3.11 运行环境…");
             let mut install_py = bgm_core::process::command(&uv);
             install_py
                 .args(["python", "install", "3.11.14"])
                 .env("UV_PYTHON_INSTALL_DIR", &python_install_dir)
-                .env("UV_CACHE_DIR", &uv_cache);
-            models::run(install_py, None, 0, 0, progress, SETUP_COMMAND_TIMEOUT)?;
+                .env("UV_CACHE_DIR", &uv_cache)
+                .env("UV_HTTP_TIMEOUT", "60");
+            models::run_with_activity(
+                install_py,
+                None,
+                0,
+                0,
+                progress,
+                SETUP_COMMAND_TIMEOUT,
+                Some(SETUP_STALL_TIMEOUT),
+                |line| {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        progress.set(format!("正在下载 Python 3.11：{trimmed}"));
+                    }
+                },
+            )?;
 
+            progress.set("正在创建 Python 3.11 虚拟环境…");
             let mut create = bgm_core::process::command(&uv);
             create
                 .args(["venv", "--python", "3.11.14", "--managed-python"])
@@ -222,23 +598,44 @@ pub fn prepare_runtime(
         }
     }
 
-    progress.set("正在安装 CosyVoice3 CPU 推理依赖（可能需要数分钟）…");
-    let mut install = bgm_core::process::command(&uv);
-    install
-        .args(["pip", "install", "--python"])
-        .arg(&python)
-        .args(["torch==2.3.1", "torchaudio==2.3.1", "onnxruntime==1.23.2"])
-        .args(COSYVOICE_COMMON_PACKAGES)
-        .env("UV_CACHE_DIR", &uv_cache);
-    models::run(install, None, 0, 0, progress, SETUP_COMMAND_TIMEOUT)
-        .map_err(|error| format!("安装 CosyVoice3 CPU 依赖失败：{error}"))?;
+    progress.set("正在解析 CosyVoice3 CPU 推理依赖…");
+    let install_result = if has_custom_pypi_index() {
+        install_python_deps(&uv, &python, &uv_cache, None, progress)
+    } else {
+        match install_python_deps(&uv, &python, &uv_cache, None, progress) {
+            Ok(()) => Ok(()),
+            Err(_primary_error) => {
+                progress.ensure_running()?;
+                progress.set("默认 PyPI 源连接异常，正在切换阿里云镜像重试…");
+                install_python_deps(&uv, &python, &uv_cache, Some(ALIYUN_PYPI_INDEX), progress)
+                    .map_err(|mirror_error| format!("已尝试默认源与国内镜像，{mirror_error}"))
+            }
+        }
+    };
+    install_result.map_err(|error| format!("安装 CosyVoice3 CPU 依赖失败：{error}"))?;
 
     if let Some(model) = model_dir.filter(|dir| super::Model::CosyVoice3.check(dir).is_ok()) {
         progress.set("正在验证 CosyVoice3 环境及 ONNX 模型…");
         let mut self_test = worker_command(&python, &home, model, &cache);
         self_test.arg("--self-test");
-        models::run(self_test, None, 0, 0, progress, ENV_CHECK_TIMEOUT)
-            .map_err(|error| format!("CosyVoice3 环境自检失败：{error}"))?;
+        models::run_with_activity(
+            self_test,
+            None,
+            0,
+            0,
+            progress,
+            ENV_CHECK_TIMEOUT,
+            Some(Duration::from_secs(300)),
+            |line| {
+                if let Some(msg) = line.strip_prefix("[cosyvoice]") {
+                    let msg = msg.trim();
+                    if !msg.is_empty() {
+                        progress.set(format!("正在验证 CosyVoice3：{msg}"));
+                    }
+                }
+            },
+        )
+        .map_err(|error| format!("CosyVoice3 环境自检失败：{error}"))?;
     } else {
         progress.set("正在验证 CosyVoice3 Python 依赖…");
         let mut inspect = bgm_core::process::command(&python);
@@ -406,6 +803,7 @@ impl Engine {
 
     fn spawn(python: &Path, home: &Path, model: &Path, cache: &Path) -> Result<Self, String> {
         let mut command = worker_command(python, home, model, cache);
+        models::reset_child_signals(&mut command);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -567,5 +965,69 @@ fn read_bounded_line(
         if newline.is_some() {
             return Ok(total);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+
+    #[test]
+    fn uv_artifacts_and_mirror_urls_cover_supported_platforms() {
+        let mac_arm = uv_artifact("macos", "aarch64", "none").unwrap();
+        assert_eq!(mac_arm.executable, "uv");
+        assert!(mac_arm.url.contains("macosx_11_0_arm64.whl"));
+        let mirror = aliyun_package_url(mac_arm.url).unwrap();
+        assert!(mirror.starts_with(ALIYUN_PYPI_PACKAGES));
+        assert!(mirror.ends_with("macosx_11_0_arm64.whl"));
+
+        let win_x64 = uv_artifact("windows", "x86_64", "msvc").unwrap();
+        assert_eq!(win_x64.executable, "uv.exe");
+        assert!(uv_artifact("linux", "x86_64", "gnu").is_some());
+    }
+
+    #[test]
+    fn uv_install_progress_tracks_phases_and_counts() {
+        let progress = Progress::default();
+        let mut parser = UvInstallProgress::default();
+
+        parser.handle_line("Resolved 109 packages in 1.2s", &progress);
+        assert_eq!(progress.total.load(Ordering::Relaxed), 109);
+        assert_eq!(progress.received.load(Ordering::Relaxed), 0);
+
+        parser.handle_line("Downloading torch (71.2MiB)", &progress);
+        assert!(progress.text().contains("torch"));
+
+        parser.handle_line("Downloaded torch", &progress);
+        assert_eq!(progress.received.load(Ordering::Relaxed), 1);
+        assert_eq!(progress.total.load(Ordering::Relaxed), 109);
+
+        parser.handle_line("   Building pyworld==0.3.5", &progress);
+        assert!(progress.text().contains("编译") && progress.text().contains("pyworld==0.3.5"));
+
+        parser.handle_line("      Built pyworld==0.3.5", &progress);
+        assert_eq!(progress.received.load(Ordering::Relaxed), 2);
+
+        parser.handle_line("Prepared 109 packages in 9.25s", &progress);
+        assert_eq!(progress.received.load(Ordering::Relaxed), 109);
+    }
+
+    #[test]
+    fn cleanup_stale_builds_only_removes_temp_dirs() {
+        let temp = tempfile::tempdir().unwrap();
+        let uv_cache = temp.path();
+        let builds = uv_cache.join("builds-v0");
+        let wheels = uv_cache.join("wheels-v8");
+        fs::create_dir_all(builds.join(".tmpabc")).unwrap();
+        fs::create_dir_all(builds.join("keepdir")).unwrap();
+        fs::create_dir_all(&wheels).unwrap();
+        fs::write(wheels.join("marker.txt"), b"ok").unwrap();
+
+        cleanup_stale_builds(uv_cache);
+        assert!(!builds.join(".tmpabc").exists());
+        assert!(builds.join("keepdir").is_dir());
+        assert!(wheels.join("marker.txt").is_file());
     }
 }
