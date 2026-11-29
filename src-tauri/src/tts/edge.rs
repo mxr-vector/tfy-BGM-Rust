@@ -74,7 +74,12 @@ static VOICES: parking_lot::RwLock<Option<VoiceCache>> = parking_lot::RwLock::ne
 /// 读取可用音色；优先命中缓存，网络失败时退回内置清单。
 pub fn voices() -> Result<Vec<EdgeVoice>> {
     if let Some(cache) = VOICES.read().as_ref()
-        && cache.at.elapsed() < if cache.live { VOICE_CACHE_TTL } else { FALLBACK_CACHE_TTL }
+        && cache.at.elapsed()
+            < if cache.live {
+                VOICE_CACHE_TTL
+            } else {
+                FALLBACK_CACHE_TTL
+            }
     {
         return Ok(cache.voices.clone());
     }
@@ -107,8 +112,7 @@ pub fn voices() -> Result<Vec<EdgeVoice>> {
 
 fn collect(mut voices: Vec<edge_tts_rust::Voice>) -> Vec<EdgeVoice> {
     voices.retain(|voice| {
-        !voice.short_name.is_empty()
-            && voice.status.as_deref().is_none_or(|status| status == "GA")
+        !voice.short_name.is_empty() && voice.status.as_deref().is_none_or(|status| status == "GA")
     });
     let mut voices: Vec<EdgeVoice> = voices
         .into_iter()
@@ -227,7 +231,9 @@ pub fn validate_voice(voice: &str) -> Result<String> {
     ensure!(!voice.is_empty(), "请选择 Edge 朗读音色");
     ensure!(
         voice.len() <= 96
-            && voice.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            && voice
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             && voice.split('-').count() >= 3,
         "Edge 朗读音色名称无效"
     );
@@ -249,8 +255,8 @@ fn decode_mp3(bytes: &[u8]) -> Result<Vec<f32>> {
         Box::new(std::io::Cursor::new(bytes.to_vec())),
         MediaSourceStreamOptions::default(),
     );
-    let mut reader =
-        MpaReader::try_new(source, &FormatOptions::default()).context("无法解析 Edge 返回的 MP3")?;
+    let mut reader = MpaReader::try_new(source, &FormatOptions::default())
+        .context("无法解析 Edge 返回的 MP3")?;
     let track = reader
         .tracks()
         .iter()
@@ -297,9 +303,12 @@ fn decode_mp3(bytes: &[u8]) -> Result<Vec<f32>> {
                 if channels <= 1 {
                     samples.extend_from_slice(buffer.samples());
                 } else {
-                    samples.extend(buffer.samples().chunks(channels).map(|frame| {
-                        frame.iter().copied().sum::<f32>() / channels as f32
-                    }));
+                    samples.extend(
+                        buffer
+                            .samples()
+                            .chunks(channels)
+                            .map(|frame| frame.iter().copied().sum::<f32>() / channels as f32),
+                    );
                 }
             }
             // 个别帧损坏时跳过，避免整段朗读失败。

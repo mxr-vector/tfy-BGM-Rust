@@ -11,7 +11,7 @@
 或用 **CosyVoice3 / ZipVoice** 在本机合成口播，支持文本 / LRC / SRT 导入、内置音色与
 5–15 秒参考音频的零样本克隆，结果可导出 WAV。
 
-曲库工具另有 **音频指纹去重** 与 **以声搜声**（本地 Chromaprint 指纹，绝不上传网络），
+曲库工具另有 **音频指纹去重** 与 **以声搜声**（本地 Chromaprint 指纹 + 内置 CLAP 声纹，绝不上传网络），
 以及从网易云 / QQ 音乐 / 汽水音乐导出歌单的 **歌单迁移**。另提供本机 HTTP 接口
 （`127.0.0.1:8737`，9 类 33 个接口，含长任务 SSE），供 OBS、Stream Deck、直播脚本等外部项目接入控制。
 
@@ -111,7 +111,7 @@
 | :--- | :--- |
 | **曲库与检索** | 目录即分类；6 个内置分类可改名称 / 主题色 / 新增；收藏夹（重命名 / 移动自动迁移）；实时搜索；推荐与按曲名排序 |
 | **音频指纹去重** | 本地 ffmpeg Chromaprint 指纹；精确 / 相似重复检测（覆盖率 0.85）分组展示，逐条软删除；索引写 `audio-index.json`，全程离线 |
-| **以声搜声** | 用本地音频文件或 5–30 秒麦克风录音检索相似曲目，返回匹配偏移与时长；2-bit 模糊投票，结果 1–50 条 |
+| **以声搜声** | 本地音频文件或 5–30 秒麦克风录音（带输入电平提示）：Chromaprint 匹配同一录音，内置 CLAP 声纹召回后再按旋律对齐排序，翻唱 / 不同音色的候选不会被同风格曲目淹没；结果 1–50 条，带匹配偏移或参考片段 |
 | **歌单迁移** | 导入网易云 / QQ 音乐 / 汽水音乐公开歌单，跨歌单去重后导出「歌名 - 歌手」文本，供人工比对 |
 | **文件管理** | 导入、行内重命名与移动、批量操作；删除为软删除，文件移至 `.tfy-trash/<批次>/`，可手动恢复 |
 | **播放器** | 顺序 / 单曲 / 智能随机；0.75–2.0 倍速；采样级 A/B 循环；交叉淡入淡出；加载失败自动跳过 |
@@ -157,8 +157,9 @@
 
 - 每首曲目用 ffmpeg 提取 Chromaprint 指纹，并附带 BPM、调性、LUFS、峰值与 800 段波形，统一写入配置目录的 `audio-index.json`；文件签名（路径 + 大小 + 修改时间）不变即复用，分析失败的文件 10 分钟内不重试。
 - **去重**：以覆盖率 0.85、至少 12 帧重合判定重复，按并查集分组并区分「完全一致 / 相似」；整组不可一键全删，只能逐条移入 `.tfy-trash`。
-- **以声搜声**：查询可用本地文件或 5–30 秒麦克风录音（≤2 MB），阈值 0.35、返回 1–50 条（默认 10），每条带匹配偏移与时长。
-- 指纹与波形只在本机计算与保存，不上传网络；关闭索引时清理该文件。
+- **以声搜声**：查询可用本地文件或 5–30 秒麦克风录音（≤2 MB）。同一录音走 Chromaprint（阈值 0.35）；翻唱 / 不同音色走内置 CLAP HTSAT 声纹召回（每首 4 个 10 秒窗口，查询 1–3 个窗口），再由 2 Hz × 12 音级的旋律指纹做调性与速度对齐排序，百分比口径与指纹分开。声纹是排序候选而非精确身份判定，结果会明确标注。
+- 旋律指纹与 Chromaprint 指纹在同一次 ffmpeg 解码中生成；声纹推理另算，模型（约 33 MB，`chroma` 仅 4 KB/首/3 分钟）与按目标架构选择的 ONNX Runtime 运行库（x64 / ARM64）随安装包 / 绿色版分发，不联网下载；首次生成声纹需要逐首推理，可随时取消。
+- 指纹、波形与声纹只在本机计算与保存，不上传网络；关闭索引时清理索引文件。CLAP 模型为 Apache-2.0，ONNX Runtime 为 MIT，来源与哈希见 `models/sound-embedding/clap-htsat-unfused/NOTICE.txt`。
 
 ### 歌单迁移
 
@@ -615,10 +616,15 @@ pnpm dlx @tauri-apps/cli@^2 dev
 cd src-tauri && cargo tauri dev
 ```
 
-`tauri.conf.json` 已配置：`beforeDevCommand: "pnpm run dev"` 自动启动 Vite（`http://localhost:1420`），
+`tauri.conf.json` 已配置：`beforeDevCommand: "pnpm run stage:ort && pnpm run dev"` 先把按架构选择的 ONNX Runtime
+暂存到 `src-tauri/resources/ort/current/`，再启动 Vite（`http://localhost:1420`）；
 `beforeBuildCommand: "pnpm run build"` 在打包前执行类型检查与生产构建，`frontendDist` 指向 `ui/dist`。
 前端改动热更新，Rust 改动由 Tauri 自动重编译。开发模式下曲库回退到仓库 `bgm/`、分离模型回退到 `models/`；
 可用 `TFY_BGM_DIR` 指定其他曲库。
+
+> 构建与打包前必须存在 `src-tauri/resources/ort/<x64|arm64>/`（ONNX Runtime，约 93 MB）与
+> `models/sound-embedding/clap-htsat-unfused/`（CLAP 声纹模型，约 34 MB）。缺少时 `pnpm run stage:ort`
+> 会直接失败，打包脚本的 `Assert-PortableResources` 也会拒绝出包——这两组二进制随仓库分发，不联网下载。
 
 ### 常用命令
 
@@ -765,9 +771,7 @@ git push origin v1.0.0
 - Linux 使用 `ubuntu-24.04`，产物只支持 glibc ≥ 2.39 的系统。
 - 所有官方程序包均不含曲库音频。只构建曲库时，也可在仓库根目录执行 `python3 scripts/package-library.py`。
 
-Gitee 原生流水线位于 `.workflow/package.yml`。推送到 Gitee 的 `v*` 标签会校验版本，使用 `cargo-xwin` 在 Linux 托管环境交叉编译 **Windows x64 绿色版**，再由 `release@gitee` 创建发行版并上传压缩包与 `SHA256SUMS.txt`，无需配置 Token。
-
-Gitee 绿色版默认不带曲库和人声分离模型，压缩包限制在 100 MiB 以内；含模型的 Windows 绿色版与安装包、Linux deb/rpm 及 arm64 产物继续由 GitHub Actions 发布。
+Gitee 发版流水线已移除，Windows 绿色版与安装包、Linux deb/rpm 及 arm64 产物统一由 GitHub Actions 发布。如需手动制作 Gitee 绿色版（仓库单附件限制 100 MiB，默认不带曲库、分离模型与声纹模型），可在仓库根目录执行 `python3 scripts/package-gitee-portable.py`。
 
 ---
 
@@ -797,7 +801,7 @@ cargo check --workspace                # 需要 WebKitGTK 等系统依赖
 - **开放接口**：只绑定 `127.0.0.1`；token 非空时除健康检查外的请求（含 SSE）都需 Bearer token；可执行动作由前端白名单限定，
   字幕 / 分离 / 模型类接口只访问固定路径（曲库快照、字幕记录、分离交付物与模型目录），不能读写任意文件或修改曲库目录。
 - **导出与删除**：导出目标由系统保存对话框确定，复制后校验字节数，ffmpeg 以参数数组启动、不经过 shell；删除为软删除，移至 `<曲库根>/.tfy-trash/<批次>/`，扫描器忽略该隐藏目录。
-- **离线与隐私**：音频指纹、以声搜声与 TTS 推理均在本机完成，音频与文本不上传网络；歌单迁移只读取公开歌单页，不登录、不写回曲库；TTS 模型经用户确认后按需下载。
+- **离线与隐私**：音频指纹、CLAP 声纹、以声搜声与 TTS 推理均在本机完成，音频与文本不上传网络；声纹模型与 ONNX Runtime 随包分发；歌单迁移只读取公开歌单页，不登录、不写回曲库；TTS 模型经用户确认后按需下载。
 - **CSP**：默认仅允许本地脚本 / 样式，`media-src` 允许 `asset:` 与 `http://asset.localhost`，不加载远程脚本、字体或图片。
 
 ---

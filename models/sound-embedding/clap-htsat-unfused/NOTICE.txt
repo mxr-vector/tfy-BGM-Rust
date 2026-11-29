@@ -1,0 +1,26 @@
+CLAP HTSAT audio embedding (clap-htsat-unfused)
+================================================
+
+Model:   laion/clap-htsat-unfused (ONNX export by Xenova / Transformers.js)
+Source:  https://modelscope.cn/models/Xenova/clap-htsat-unfused
+Files:   audio_model_quantized.onnx
+         SHA-256 3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f
+         config.json
+         preprocessor_config.json
+License: Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+Inference runtime: ONNX Runtime 1.31.1 (MIT)
+Source:  https://github.com/microsoft/onnxruntime
+Files:   x64/onnxruntime.dll, x64/libonnxruntime.so,
+         arm64/onnxruntime.dll, arm64/libonnxruntime.so
+License: full MIT text in src-tauri/resources/ort/LICENSE
+         (installed as ort/LICENSE)
+Notices: src-tauri/resources/ort/ThirdPartyNotices.txt
+         (installed as ort/ThirdPartyNotices.txt)
+         Keep both files with every Windows/Linux package.
+
+The repository's root LICENSE is Apache-2.0 and covers the application and
+the CLAP model attribution above; it does not replace ONNX Runtime's MIT
+license or its third-party notices.
+
+Audio and embeddings are computed locally; nothing is uploaded.

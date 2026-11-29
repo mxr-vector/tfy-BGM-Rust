@@ -24,6 +24,7 @@ use crate::lyrics::{self, LyricsBootstrap, LyricsControl, LyricsSnapshot, Lyrics
 use crate::models::{self, LoadPhase, ModelLoadStatus, ModelRuntime, ModelsInfo, emit_load_status};
 use crate::platform::WallpaperMediaServer;
 use crate::separation::{self, SeparationCatalog};
+use crate::sound_embedding::SoundEmbeddingStatus;
 use crate::state::{
     AppState, AudioIndexStatus, Bootstrap, CategoryOutcome, ConfigReload, LibraryMutation,
 };
@@ -323,21 +324,57 @@ pub fn audio_index_status(state: State<'_, AppState>) -> AudioIndexStatus {
 }
 
 #[tauri::command]
+pub fn sound_embedding_status(state: State<'_, AppState>) -> SoundEmbeddingStatus {
+    state.sound_embedding_status()
+}
+
+#[tauri::command]
+pub fn cancel_audio_embeddings(state: State<'_, AppState>) {
+    state.cancel_audio_embeddings();
+}
+
+#[tauri::command]
 pub async fn build_audio_index(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CommandResult<Option<AudioIndexStatus>> {
     let root = state.root();
-    if !state.audio_index_status().enabled {
+    let status = state.audio_index_status();
+    let pending_embeddings = status
+        .embedding_tracks
+        .saturating_sub(status.embedded_tracks);
+    let embedding_ready = state.sound_embedding_status().ready;
+    if !status.enabled {
         let confirmed = app
             .dialog()
             .message(format!(
-                "将使用 ffmpeg 分析下列曲库，并在本机保存索引，供以声搜声和查找重复项使用。此后索引会自动同步，曲库较大时可能耗时较长。\n\n{}",
+                "将使用 ffmpeg 分析下列曲库，并在本机保存索引，供以声搜声和查找重复项使用。{}此后索引会自动同步，曲库较大时可能耗时较长。\n\n{}",
+                if embedding_ready {
+                    "同时会为每首曲目生成跨版本声纹与旋律指纹；"
+                } else {
+                    ""
+                },
                 root.display()
             ))
             .title("建立音频索引")
             .kind(MessageDialogKind::Info)
             .buttons(MessageDialogButtons::OkCancelCustom("建立索引".to_owned(), "取消".to_owned()))
+            .blocking_show();
+        if !confirmed {
+            return Ok(None);
+        }
+    } else if embedding_ready && pending_embeddings > 50 {
+        let confirmed = app
+            .dialog()
+            .message(format!(
+                "将为 {pending_embeddings} 首曲目生成跨版本声纹，CPU 占用与耗时都明显高于指纹分析，过程中可取消。继续？"
+            ))
+            .title("生成跨版本声纹")
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "生成声纹".to_owned(),
+                "取消".to_owned(),
+            ))
             .blocking_show();
         if !confirmed {
             return Ok(None);

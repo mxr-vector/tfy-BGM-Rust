@@ -86,6 +86,10 @@ if [[ ${SKIP_BUILD:-0} == 1 ]]; then
     echo '[1/3] build skipped (SKIP_BUILD=1)'
 else
     echo "[1/3] cargo tauri build --target $target --bundles $bundle_arg"
+    command -v node >/dev/null 2>&1 || die 'node is required to stage ONNX Runtime for the target architecture'
+    export TFY_TARGET_TRIPLE="$target"
+    node "$repo/scripts/stage-ort.mjs" --target "$target" \
+        || die "failed to stage ONNX Runtime for $target"
     if command -v node >/dev/null 2>&1; then
         SHERPA_ONNX_LIB_DIR="$(node "$repo/scripts/fetch-sherpa-libs.mjs" \
             --target-os linux --target-arch "$sherpa_arch")" || die 'failed to prepare sherpa-onnx native libs'
@@ -143,6 +147,15 @@ for fmt in "${formats[@]}"; do
             ;;
     esac
     [[ $actual == "$expected" ]] || die "$fmt metadata mismatch in $src: expected [$expected], found [$actual]"
+    if [[ $fmt == deb ]]; then
+        contents="$(dpkg-deb -c "$src")" || die "cannot list DEB contents: $src"
+    else
+        contents="$(rpm -qlp "$src")" || die "cannot list RPM contents: $src"
+    fi
+    grep -q 'libonnxruntime.so' <<<"$contents" || die "$fmt package is missing libonnxruntime.so"
+    grep -q 'audio_model_quantized.onnx' <<<"$contents" || die "$fmt package is missing the sound-embedding model"
+    grep -q 'ort/LICENSE' <<<"$contents" || die "$fmt package is missing the ONNX Runtime MIT license"
+    grep -q 'ThirdPartyNotices.txt' <<<"$contents" || die "$fmt package is missing ONNX Runtime third-party notices"
     sources+=("$src")
     destinations+=("$dest")
 done

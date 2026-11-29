@@ -16,6 +16,8 @@ export const COMMANDS = {
   openLibraryDir: 'open_library_dir',
   revealTrackInDir: 'reveal_track_in_dir',
   audioIndexStatus: 'audio_index_status',
+  soundEmbeddingStatus: 'sound_embedding_status',
+  cancelAudioEmbeddings: 'cancel_audio_embeddings',
   buildAudioIndex: 'build_audio_index',
   disableAudioIndex: 'disable_audio_index',
   audioIndexForSong: 'audio_index_for_song',

@@ -270,7 +270,9 @@ pub(super) fn collect_onnx(
             let name = entry.file_name();
             let hidden = name.to_string_lossy().starts_with('.');
             let other_category = depth == 0
-                && (name == crate::separation::CUSTOM_DIR_NAME || name == crate::tts_models::DIR);
+                && (name == crate::separation::CUSTOM_DIR_NAME
+                    || name == crate::tts_models::DIR
+                    || name == crate::sound_embedding::DIR_NAME);
             if !hidden && !other_category {
                 collect_onnx(&path, depth + 1, out, warnings);
             }

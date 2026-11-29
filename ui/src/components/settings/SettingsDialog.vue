@@ -16,6 +16,17 @@ import { showModal } from '@/lib/modal';
 import { invoke } from '@/lib/tauri';
 import { toast } from '@/lib/toast';
 import { wakeLockSupported } from '@/composables/useSystemIntegration';
+import {
+  audioIndexBusy,
+  audioIndexProgress,
+  audioIndexStatus,
+  buildAudioIndex,
+  cancelAudioEmbeddings,
+  progressPercent,
+  refreshAudioIndexStatus,
+  refreshSoundEmbeddingStatus,
+  soundEmbeddingStatus,
+} from '@/composables/useAudioIndex';
 import type { AsrModel, CorsConfig, CorsMode, CudaMirrorInfo, OutputRoute } from '@/lib/types';
 import { apiStatus, refreshApiInfo } from '@/stores/api';
 import {
@@ -95,7 +106,7 @@ const prefs = computed(() => state.prefs);
 const TABS: { id: SettingsTab; label: string; hint: string; icon: string }[] = [
   { id: 'general', label: '常规', hint: '字体与系统集成', icon: 'sliders' },
   { id: 'playback', label: '播放', hint: '启动行为与输出', icon: 'wave' },
-  { id: 'models', label: '模型', hint: 'ASR 与 TTS 模型', icon: 'chip' },
+  { id: 'models', label: '模型', hint: 'ASR / TTS / 声纹', icon: 'chip' },
   { id: 'integrations', label: '第三方接入', hint: 'token / 接口 / CORS', icon: 'external' },
 ];
 
@@ -159,6 +170,23 @@ const corsHint = computed(
 const models = computed(() => modelsInfo.value?.models ?? []);
 const defaultModel = computed(() => modelsInfo.value?.defaultModel ?? null);
 const loadedModel = computed(() => modelsInfo.value?.loaded ?? null);
+const soundModelLabel = computed(() => {
+  const status = soundEmbeddingStatus.value;
+  if (!status) return '读取中…';
+  if (status.error) return '不可用';
+  return status.installed ? '内置' : '文件缺失';
+});
+const embeddingCoverage = computed(() => {
+  const status = audioIndexStatus.value;
+  return status ? `${status.embeddedTracks} / ${status.embeddingTracks}` : '—';
+});
+const embeddingMissing = computed(() => {
+  const status = audioIndexStatus.value;
+  return !!status && status.embeddedTracks < status.embeddingTracks;
+});
+const embeddingProgress = computed(() =>
+  audioIndexProgress.value?.stage === 'embedding' ? audioIndexProgress.value : null,
+);
 const savingDownloadSource = ref(false);
 
 type DownloadSourceTarget =
@@ -464,6 +492,8 @@ watch(settingsOpen, async (open) => {
     void refreshModels();
     void refreshTtsModels();
     void refreshCudaMirrors();
+    void refreshSoundEmbeddingStatus();
+    void refreshAudioIndexStatus();
   } else if (ttsModels.value.length === 0) void refreshTtsModels();
   if (settingsTab.value === 'integrations') void syncIntegrationForm();
   await nextTick();
@@ -1052,6 +1082,46 @@ watch(settingsOpen, async (open) => {
                     <button type="button" class="settings-btn" :disabled="ttsLoadCancelling" @click="cancelTtsLoad">{{ ttsLoadCancelling ? '正在取消…' : '取消加载' }}</button>
                   </div>
                   <p v-else-if="!ttsModels.some(model => model.installed)" class="settings-hint">模型安装后才会出现在“文生语音”可选项中。</p>
+              </div>
+
+              <div class="settings-subgroup">
+                <div class="settings-subgroup-head">
+                  <h4>以声搜声模型</h4>
+                  <span class="settings-muted">内置 · 不联网</span>
+                </div>
+                <p class="settings-hint">
+                  CLAP HTSAT 音频嵌入随安装包分发，用于翻唱、不同音色的跨版本识别；音频与声纹均在本机计算。
+                </p>
+                <div class="settings-models">
+                  <SettingsModelRow
+                    name="CLAP HTSAT 声纹模型"
+                    :size-bytes="soundEmbeddingStatus?.sizeBytes ?? 0"
+                    :path="soundEmbeddingStatus?.path ?? undefined"
+                    :status="soundModelLabel"
+                  >
+                    <template #details> · ModelScope 来源 · Apache-2.0</template>
+                    <span class="settings-muted">声纹 {{ embeddingCoverage }} 首</span>
+                    <button
+                      v-if="soundEmbeddingStatus?.ready && embeddingMissing"
+                      type="button"
+                      class="settings-btn"
+                      :disabled="audioIndexBusy"
+                      @click="buildAudioIndex()"
+                    >
+                      {{ embeddingProgress ? '正在生成…' : '生成声纹' }}
+                    </button>
+                  </SettingsModelRow>
+                </div>
+                <p v-if="soundEmbeddingStatus?.error" class="settings-hint is-warn">{{ soundEmbeddingStatus.error }}</p>
+                <div v-if="embeddingProgress" class="settings-download">
+                  <div class="settings-download-bar">
+                    <span class="settings-download-fill" :style="{ width: `${progressPercent}%` }"></span>
+                  </div>
+                  <div class="settings-download-meta">
+                    <span>{{ embeddingProgress.title }} · {{ embeddingProgress.current }} / {{ embeddingProgress.total }}</span>
+                    <button type="button" class="settings-link" @click="cancelAudioEmbeddings()">取消</button>
+                  </div>
+                </div>
               </div>
             </section>
 

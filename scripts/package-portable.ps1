@@ -122,6 +122,9 @@ if (-not $SkipBuild) {
     }
     Write-Host "[1/4] pnpm run build + cargo build --release --target $($context.Target)"
     Initialize-SherpaNativeLibs -RepoRoot $repo -TargetArch $arch | Out-Null
+    # The direct cargo build below does not run Tauri's beforeBuildCommand, so
+    # stage resources/ort/current/ for the target arch first.
+    Initialize-OrtRuntime -RepoRoot $repo -Target $context.Target
     Push-Location -LiteralPath $repo
     try {
         & pnpm run build
@@ -162,9 +165,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo "assets\bg") -Destination $assets -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repo "models\voices") -Destination $package -Recurse -Force
     Copy-BundledSeparationModels -RepoRoot $repo -Destination (Join-Path $package "models") | Out-Null
+    Copy-BundledSoundEmbedding -RepoRoot $repo -PackageRoot $package -TargetArch $arch
     Initialize-PortableBgm -Destination (Join-Path $package "bgm") -Source (Join-Path $repo "bgm") `
         -CategoriesPath (Join-Path $srcTauri "core\assets\categories.default.json") -IncludeLibrary:$WithBgm
-    Assert-PortableResources -Package $package
+    Assert-PortableResources -Package $package -TargetArch $arch
 
     if ($NoZip) {
         Write-Host "[3/4] zip skipped (-NoZip)"

@@ -238,6 +238,19 @@ export interface AudioIndexStatus {
   readyTracks: number;
   failedTracks: number;
   sizeBytes: number;
+  /** 已生成当前声纹模型的曲目数。 */
+  embeddedTracks: number;
+  /** 可生成声纹的曲目数。 */
+  embeddingTracks: number;
+}
+
+/** 内置跨版本声纹模型的状态；模型随包分发，不联网。 */
+export interface SoundEmbeddingStatus {
+  installed: boolean;
+  ready: boolean;
+  path: string | null;
+  sizeBytes: number;
+  error: string | null;
 }
 
 /** 索引进度事件；`total` 只统计本轮真正需要解码的文件。 */
@@ -245,6 +258,7 @@ export interface AudioIndexProgress {
   current: number;
   total: number;
   title: string;
+  stage: 'fingerprint' | 'embedding';
 }
 
 export interface AudioIndexSummary {
@@ -301,11 +315,14 @@ export interface SoundMatch extends IndexedTrack {
   score: number;
   offsetSeconds: number;
   matchedFrames: number;
+  /** recording = 同一次录音的指纹命中；similar = 跨版本声纹候选。 */
+  matchKind: 'recording' | 'similar';
 }
 
 export interface SoundSearchResult {
   queryPath: string;
   matches: SoundMatch[];
+  warnings: string[];
 }
 
 /** 文件监听推送的增量快照。 */

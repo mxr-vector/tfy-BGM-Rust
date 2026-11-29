@@ -4,6 +4,7 @@
   "description": "Workspace scripts for the Vite + Vue 3 frontend in ui/",
   "packageManager": "pnpm@11.17.0",
   "scripts": {
+    "stage:ort": "node scripts/stage-ort.mjs",
     "dev": "pnpm --filter tfy-bgm-ui run dev",
     "build": "pnpm --filter tfy-bgm-ui run build",
     "typecheck": "pnpm --filter tfy-bgm-ui run typecheck"

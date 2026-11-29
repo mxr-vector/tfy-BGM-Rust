@@ -30,6 +30,7 @@ use crate::library_root;
 use crate::library_watch::LibraryWatcher;
 use crate::models::{self, ModelRuntime, ModelsInfo};
 use crate::settings::Settings;
+use crate::sound_embedding::{self, SoundEmbedding, SoundEmbeddingStatus};
 
 /// 曲库目录发生外部变化时发给前端的事件名。
 pub const LIBRARY_CHANGED_EVENT: &str = "library-changed";
@@ -39,6 +40,8 @@ const AUDIO_INDEX_UPDATED_EVENT: &str = "audio-index-updated";
 const DUPLICATE_THRESHOLD: f64 = 0.85;
 /// 以声搜声的命中下限：允许「翻录 / 片段」这类指纹有少量差异的匹配。
 const SEARCH_THRESHOLD: f64 = 0.35;
+/// 跨版本声纹的候选下限；排序优先，不做高阈值硬过滤。
+const EMBEDDING_FLOOR: f64 = 0.5;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +52,10 @@ pub struct AudioIndexStatus {
     pub ready_tracks: usize,
     pub failed_tracks: usize,
     pub size_bytes: u64,
+    /// 已生成当前模型声纹的曲目数。
+    pub embedded_tracks: usize,
+    /// 可生成声纹的曲目数（有指纹、无分析错误）。
+    pub embedding_tracks: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -57,6 +64,21 @@ pub struct AudioIndexProgress {
     pub current: usize,
     pub total: usize,
     pub title: String,
+    /// `fingerprint` 或 `embedding`；前端据此区分阶段。
+    pub stage: &'static str,
+}
+
+/// 进度事件只在更新期间非空。任何退出路径（包括批量落盘失败）都要清空，
+/// 否则前端 `audioIndexBusy` 会永久为真，搜索与取消按钮都会被禁用。
+struct ProgressReset<'a>(&'a AppHandle);
+
+impl Drop for ProgressReset<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.emit(
+            AUDIO_INDEX_PROGRESS_EVENT,
+            Option::<AudioIndexProgress>::None,
+        );
+    }
 }
 
 pub struct AppState {
@@ -82,6 +104,8 @@ pub struct AppState {
     watcher: Mutex<Option<LibraryWatcher>>,
     /// ASR 模型运行期状态：已加载模型与下载任务。
     models: Arc<ModelRuntime>,
+    /// 内置 CLAP 声纹模型与推理会话。
+    sound_embedding: SoundEmbedding,
     /// 曲库写操作期间抑制 watch 扫描，避免「文件已移动、命令还没迁移 key」造成误删收藏。
     ops_lock: Mutex<()>,
 }
@@ -218,6 +242,7 @@ impl AppState {
             meta_cache,
             watcher: Mutex::new(None),
             models: Arc::new(ModelRuntime::default()),
+            sound_embedding: SoundEmbedding::new(app),
             ops_lock: Mutex::new(()),
         })
     }
@@ -722,7 +747,25 @@ impl AppState {
                 .filter(|entry| entry.error.is_some())
                 .count(),
             size_bytes: store.entries.values().map(|entry| entry.size_bytes).sum(),
+            embedded_tracks: store
+                .entries
+                .values()
+                .filter(|entry| entry.has_embeddings_for(sound_embedding::MODEL_ID))
+                .count(),
+            embedding_tracks: store
+                .entries
+                .values()
+                .filter(|entry| entry.error.is_none() && !entry.fingerprint.is_empty())
+                .count(),
         }
+    }
+
+    pub fn sound_embedding_status(&self) -> SoundEmbeddingStatus {
+        self.sound_embedding.status()
+    }
+
+    pub fn cancel_audio_embeddings(&self) {
+        self.sound_embedding.cancel();
     }
 
     pub fn audio_index_info(&self, key: &str, path: &str) -> Option<AudioIndexInfo> {
@@ -737,6 +780,11 @@ impl AppState {
         app: &AppHandle,
         retry: bool,
     ) -> Result<audio_index::IndexSyncReport> {
+        let _progress = ProgressReset(app);
+        // 手动「生成声纹」是唯一解除暂停的入口；与 ffmpeg/模型是否就绪无关。
+        if retry {
+            self.sound_embedding.resume();
+        }
         let (revision, root, library, categories, snapshot) = {
             let _guard = self.ops_lock.lock();
             let runtime = self.runtime.read();
@@ -769,6 +817,7 @@ impl AppState {
                         current,
                         total,
                         title: title.to_owned(),
+                        stage: "fingerprint",
                     },
                 );
                 true
@@ -783,6 +832,82 @@ impl AppState {
             return Ok(audio_index::IndexSyncReport::default());
         };
         let (mut report, changed) = next.apply_sync(plan, analysis);
+        let mut changed = changed;
+        if self.sound_embedding.ready()
+            && let Some(ffmpeg) = ffmpeg.as_deref()
+        {
+            // 计划只包含仍缺声纹的条目：增量、中断续跑、升级回填共用同一条路径，
+            // 是否真的开跑由 `should_embed_automatically` 按数量决定。
+            let embedding_plan = next.plan_embeddings(sound_embedding::MODEL_ID);
+            let pending = embedding_plan.pending();
+            // 取消后保持暂停，否则下一次 30 秒兜底扫描会再次排队同步并把整库
+            // 回填重新拉起来；只有上面的 retry 分支（手动生成）才解除暂停。
+            if pending > 0
+                && !self.sound_embedding.is_paused()
+                && sound_embedding::should_embed_automatically(pending, retry)
+            {
+                self.sound_embedding.reset_cancel();
+                let mut processed = 0;
+                let mut results = Vec::new();
+                let mut failures = Vec::new();
+                for candidate in &embedding_plan.candidates {
+                    if self.sound_embedding.is_cancelled()
+                        || self.library_revision.load(Ordering::Relaxed) != revision
+                    {
+                        break;
+                    }
+                    let _ = app.emit(
+                        AUDIO_INDEX_PROGRESS_EVENT,
+                        AudioIndexProgress {
+                            current: processed + 1,
+                            total: pending,
+                            title: candidate.title.clone(),
+                            stage: "embedding",
+                        },
+                    );
+                    match self.sound_embedding.embed_track(
+                        ffmpeg,
+                        &candidate.path,
+                        candidate.duration_ms,
+                    ) {
+                        Ok(windows) => results.push((candidate.id.clone(), windows)),
+                        Err(error) => {
+                            if failures.len() < 12 {
+                                failures.push(format!("{}：{error:#}", candidate.title));
+                            }
+                        }
+                    }
+                    processed += 1;
+                    // 长任务分批落盘：取消或崩溃后已完成的声纹仍然可用。
+                    // 保存必须与关闭索引共用 ops_lock，否则关闭后可能把文件写回来。
+                    if !results.is_empty() && processed % 50 == 0 {
+                        let applied = next.apply_embeddings(
+                            sound_embedding::MODEL_ID,
+                            std::mem::take(&mut results),
+                        );
+                        if applied > 0 {
+                            let _guard = self.ops_lock.lock();
+                            if self.library_revision.load(Ordering::Relaxed) != revision {
+                                break;
+                            }
+                            next.save(&self.audio_index_path)?;
+                            changed = true;
+                        }
+                    }
+                }
+                let applied = next.apply_embeddings(sound_embedding::MODEL_ID, results);
+                if applied > 0 {
+                    changed = true;
+                }
+                if !failures.is_empty() {
+                    report.warnings.extend(failures);
+                }
+                let _ = app.emit(
+                    AUDIO_INDEX_PROGRESS_EVENT,
+                    Option::<AudioIndexProgress>::None,
+                );
+            }
+        }
         let _guard = self.ops_lock.lock();
         if self.library_revision.load(Ordering::Relaxed) != revision {
             return Ok(audio_index::IndexSyncReport::default());
@@ -917,19 +1042,79 @@ impl AppState {
         }
         let ffmpeg = bgm_core::loudness::ffmpeg_path()
             .ok_or_else(|| anyhow::anyhow!("未找到 ffmpeg，无法分析查询音频"))?;
-        let fingerprint = audio_index::analyze_query_fingerprint(&ffmpeg, &query_path)?;
         let entries: Vec<_> = store
             .entries
             .values()
             .filter(|entry| songs_by_path.contains_key(&entry.id))
             .collect();
-        let mut result = audio_index::search_by_fingerprint(
-            &entries,
-            &fingerprint,
-            &query_path.to_string_lossy(),
-            limit,
-            SEARCH_THRESHOLD,
-        );
+        // 两路检索各自独立：1–2 秒的短录音没有 Chromaprint 子指纹，但 CLAP
+        // 前处理仍能生成声纹。一路失败不能吞掉另一路的结果，只有两路都不可用才报错。
+        let fingerprint = audio_index::analyze_query_fingerprint(&ffmpeg, &query_path);
+        let mut result = match &fingerprint {
+            Ok(fingerprint) => audio_index::search_by_fingerprint(
+                &entries,
+                fingerprint,
+                &query_path.to_string_lossy(),
+                limit,
+                SEARCH_THRESHOLD,
+            ),
+            Err(error) => SoundSearchResult {
+                query_path: query_path.to_string_lossy().into_owned(),
+                matches: Vec::new(),
+                warnings: vec![format!("同一录音的指纹匹配不可用：{error}")],
+            },
+        };
+        let mut embedding_usable = false;
+        if self.sound_embedding.ready() {
+            if entries
+                .iter()
+                .any(|entry| entry.has_embeddings_for(sound_embedding::MODEL_ID))
+            {
+                match self.sound_embedding.embed_query(&ffmpeg, &query_path) {
+                    Ok(query) => {
+                        embedding_usable = true;
+                        // 只有真正走声纹召回时才解码查询旋律指纹，省掉一次全量解码。
+                        let query_chroma = audio_index::analyze_chroma(&ffmpeg, &query_path).ok();
+                        let similar = audio_index::search_by_embedding(
+                            &entries,
+                            &query,
+                            query_chroma.as_deref(),
+                            &query_path.to_string_lossy(),
+                            sound_embedding::MODEL_ID,
+                            limit,
+                            EMBEDDING_FLOOR,
+                        );
+                        let mut seen: HashSet<String> = result
+                            .matches
+                            .iter()
+                            .map(|matched| matched.track.id.clone())
+                            .collect();
+                        for item in similar {
+                            if seen.insert(item.track.id.clone()) {
+                                result.matches.push(item);
+                            }
+                        }
+                        result.matches.truncate(limit);
+                    }
+                    Err(error) => result
+                        .warnings
+                        .push(format!("跨版本声纹检索失败：{error:#}")),
+                }
+            } else {
+                result
+                    .warnings
+                    .push("声纹尚未生成，请先在以声搜声面板更新音频索引".to_owned());
+            }
+        } else {
+            result
+                .warnings
+                .push("跨版本声纹模型未就绪，本次仅匹配同一录音".to_owned());
+        }
+        if !embedding_usable {
+            if let Err(error) = &fingerprint {
+                bail!("无法识别查询音频（录音指纹与声纹检索均不可用）：{error}");
+            }
+        }
         for matched in &mut result.matches {
             matched.track.key = songs_by_path.get(&matched.track.id).cloned();
         }

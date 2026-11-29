@@ -13,6 +13,8 @@ export function useSoundRecording(
     const recording = ref(false);
     const elapsedMs = ref(0);
     const inputLevel = ref(0);
+    /** 本轮录音是否真的拿到了电平采样；没有 analyser 时不能用 0 电平判定「没声音」。 */
+    const metering = ref(false);
     const maxDurationMs = Math.max(1, maxDuration);
     const minDurationMs = Math.min(maxDurationMs, Math.max(0, minDuration));
     const canStop = computed(() => elapsedMs.value >= minDurationMs);
@@ -49,6 +51,7 @@ export function useSoundRecording(
         }
         requesting.value = true;
         elapsedMs.value = 0;
+        metering.value = false;
         let stream: MediaStream | undefined;
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -59,7 +62,14 @@ export function useSoundRecording(
             }
             try {
                 audioContext = new AudioContext();
-                if (audioContext.state === 'suspended') void audioContext.resume();
+                if (audioContext.state === 'suspended') {
+                    // A suspended context outputs all-zero samples; wait for resume
+                    // before trusting the meter, or a working mic looks silent.
+                    await audioContext.resume();
+                }
+                if (audioContext.state !== 'running') {
+                    throw new Error('audio context is not running');
+                }
                 analyser = audioContext.createAnalyser();
                 analyser.fftSize = 1024;
                 audioContext.createMediaStreamSource(input).connect(analyser);
@@ -73,8 +83,10 @@ export function useSoundRecording(
                     levelFrame = requestAnimationFrame(measureInput);
                 };
                 meterActive = true;
+                metering.value = true;
                 measureInput();
             } catch {
+                metering.value = false;
                 audioContext?.close().catch(() => undefined);
                 audioContext = undefined;
                 analyser = undefined;
@@ -140,5 +152,5 @@ export function useSoundRecording(
         capture?.stream.getTracks().forEach((track) => track.stop());
     });
 
-    return { requesting, recording, elapsedMs, inputLevel, maxDurationMs, minDurationMs, canStop, start, stop };
+    return { requesting, recording, elapsedMs, inputLevel, metering, maxDurationMs, minDurationMs, canStop, start, stop };
 }

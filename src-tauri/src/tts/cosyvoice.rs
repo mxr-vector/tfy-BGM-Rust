@@ -788,9 +788,7 @@ fn run_setup(uv: &Path, cache: &Path, token: &CancellationToken, args: &[&str]) 
 /// 运行环境准备命令，失败时把 stderr 末尾并入错误链，避免用户只看到 exit code。
 fn run_setup_capturing_stderr(command: &mut Command, token: &CancellationToken) -> Result<()> {
     let diagnostics = tempfile::NamedTempFile::new().context("无法创建环境准备日志")?;
-    command
-        .stdin(Stdio::null())
-        .stderr(diagnostics.reopen()?);
+    command.stdin(Stdio::null()).stderr(diagnostics.reopen()?);
     let Err(error) = run_cancellable(command, token, SETUP_COMMAND_TIMEOUT) else {
         return Ok(());
     };

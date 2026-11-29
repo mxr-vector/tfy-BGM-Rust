@@ -136,8 +136,7 @@ fn discover(dir: &Path) -> Vec<(String, String, PathBuf)> {
     let mut found = Vec::new();
     let mut seen_ids = HashSet::new();
     // 同名不同后缀（如 2.jpg 与 2.mp4）会撞 id，标签改用完整文件名以便区分。
-    let mut stem_counts: std::collections::HashMap<&str, usize> =
-        std::collections::HashMap::new();
+    let mut stem_counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for path in &files {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;

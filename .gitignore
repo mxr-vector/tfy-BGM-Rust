@@ -9,6 +9,8 @@
 
 # 打包时预取的第三方原生库（sherpa-onnx 静态库，见 scripts/fetch-sherpa-libs.mjs）
 /.cache/
+# 打包前按目标架构暂存的 ONNX Runtime（见 scripts/stage-ort.mjs）
+/src-tauri/resources/ort/current/
 
 # Generated Tauri schema
 /src-tauri/gen/

@@ -16,13 +16,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::audio_embedding::EMBEDDING_DIM;
 use crate::categories::Category;
+use crate::chroma;
 use crate::library::{Song, has_audio_extension};
 use crate::paths::strip_verbatim_prefix;
 use crate::persist::write_json_compact;
 use crate::process::command;
 
-pub const INDEX_VERSION: u32 = 2;
 pub const ANALYSIS_SAMPLE_RATE: u32 = 11_025;
 pub const WAVEFORM_BUCKETS: usize = 800;
 /// Chromaprint 相邻子指纹的时间间隔：实测 463 帧 / 60 秒，即 8.07 帧/秒。
@@ -151,6 +152,61 @@ mod codec {
             Ok(bytes.iter().map(|value| *value as f32 / 255.0).collect())
         }
     }
+
+    /// 旋律指纹：每帧 12 个量化字节，整体 Base64。
+    pub mod chroma {
+        use super::{decode, encode};
+        use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+
+        pub fn serialize<S>(value: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+        where
+            S: Serializer,
+        {
+            serializer.serialize_str(&encode(value))
+        }
+
+        pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            let text = String::deserialize(deserializer)?;
+            decode(&text).map_err(D::Error::custom)
+        }
+    }
+
+    /// 声纹向量：每个分量 4 字节小端 f32，整体 Base64。
+    pub mod embedding {
+        use super::{decode, encode};
+        use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+
+        pub fn serialize<S>(value: &[f32], serializer: S) -> Result<S::Ok, S::Error>
+        where
+            S: Serializer,
+        {
+            let mut bytes = Vec::with_capacity(value.len() * 4);
+            for component in value {
+                bytes.extend_from_slice(&component.to_le_bytes());
+            }
+            serializer.serialize_str(&encode(&bytes))
+        }
+
+        pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<f32>, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            let text = String::deserialize(deserializer)?;
+            let bytes = decode(&text).map_err(D::Error::custom)?;
+            if bytes.len() % 4 != 0 {
+                return Err(D::Error::custom("索引声纹长度不是 4 的倍数"));
+            }
+            Ok(bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|chunk| f32::from_le_bytes(*chunk))
+                .collect())
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,6 +230,18 @@ pub struct IndexEntry {
     pub waveform: Vec<f32>,
     #[serde(with = "codec::fingerprint", default)]
     pub fingerprint: Vec<u32>,
+    /// 生成声纹所用的模型标识；`None` 表示尚未生成跨版本特征。
+    #[serde(default)]
+    pub embedding_model: Option<String>,
+    /// 每个声纹窗口在曲目内的起点（毫秒），与 `embeddings` 的窗口顺序一致。
+    #[serde(default)]
+    pub embedding_offsets_ms: Vec<u32>,
+    /// 多窗声纹向量，按窗口顺序拼接；每窗固定 `EMBEDDING_DIM` 维。
+    #[serde(with = "codec::embedding", default)]
+    pub embeddings: Vec<f32>,
+    /// 2 Hz × 12 音级的旋律指纹（量化字节），用于跨版本精细复核。
+    #[serde(with = "codec::chroma", default)]
+    pub chroma: Vec<u8>,
     pub analyzed_at_ms: u64,
     pub error: Option<String>,
 }
@@ -189,12 +257,37 @@ impl IndexEntry {
     fn signature_matches(&self, candidate: &IndexCandidate) -> bool {
         self.same_source(candidate) && self.error.is_none() && !self.fingerprint.is_empty()
     }
+
+    /// 当前条目是否带有指定模型生成、维度完整的跨版本声纹。
+    pub fn has_embeddings_for(&self, model: &str) -> bool {
+        self.error.is_none()
+            && self.embedding_model.as_deref() == Some(model)
+            && !self.embedding_offsets_ms.is_empty()
+            && self.embeddings.len() == self.embedding_offsets_ms.len() * EMBEDDING_DIM
+    }
+
+    /// 逐窗遍历声纹：`(窗口起点毫秒, 512 维向量)`。
+    pub fn embedding_windows(&self) -> impl Iterator<Item = (u32, &[f32])> {
+        self.embedding_offsets_ms.iter().copied().zip(
+            self.embeddings
+                .as_chunks::<EMBEDDING_DIM>()
+                .0
+                .iter()
+                .map(|chunk| chunk.as_slice()),
+        )
+    }
+
+    /// 当前条目是否带有帧长完整的旋律指纹。
+    pub fn has_chroma(&self) -> bool {
+        self.error.is_none()
+            && !self.chroma.is_empty()
+            && self.chroma.len().is_multiple_of(chroma::CHROMA_DIM)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioIndexStore {
-    pub version: u32,
     pub root: String,
     /// 用户确认后持续维护当前曲库；仅写索引文件，不修改音频。
     #[serde(default)]
@@ -272,6 +365,33 @@ pub struct IndexSyncReport {
     pub changed: bool,
 }
 
+/// 一条曲目生成好的声纹窗口：`(窗口起点毫秒, 512 维向量)`。
+pub type EmbeddingWindows = Vec<(u32, Vec<f32>)>;
+
+/// 整批待写回的结果：`(曲目 id, 窗口)`。
+pub type EmbeddingResults = Vec<(String, EmbeddingWindows)>;
+
+/// 需要生成跨版本声纹的一条曲目。
+#[derive(Debug, Clone)]
+pub struct EmbeddingCandidate {
+    pub id: String,
+    pub title: String,
+    pub path: String,
+    pub duration_ms: Option<u32>,
+}
+
+/// 一次声纹补全计划；`pending()` 为 0 表示无需解码。
+#[derive(Debug, Clone, Default)]
+pub struct EmbeddingPlan {
+    pub candidates: Vec<EmbeddingCandidate>,
+}
+
+impl EmbeddingPlan {
+    pub fn pending(&self) -> usize {
+        self.candidates.len()
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateTrack {
@@ -312,6 +432,8 @@ pub struct SoundMatch {
     pub score: f64,
     pub offset_seconds: f64,
     pub matched_frames: usize,
+    /// `recording` = 同一次录音的指纹命中；`similar` = 跨版本声纹候选。
+    pub match_kind: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -319,6 +441,9 @@ pub struct SoundMatch {
 pub struct SoundSearchResult {
     pub query_path: String,
     pub matches: Vec<SoundMatch>,
+    /// 未能使用某一路检索时的说明；不影响已返回的结果。
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -353,6 +478,21 @@ struct IndexMetadata {
     root: String,
 }
 
+/// 当前缓存格式对可用条目的最低要求：有指纹，且旋律帧完整
+/// （极短音频解码不出 10 秒窗以外的和声帧，允许为空）。
+///
+/// 结构再变化时在这里增加校验，而不是保留版本号与迁移路径。
+fn entries_complete(entries: &BTreeMap<String, IndexEntry>) -> bool {
+    entries.values().all(|entry| {
+        if entry.error.is_some() {
+            return true;
+        }
+        !entry.fingerprint.is_empty()
+            && entry.chroma.len() % chroma::CHROMA_DIM == 0
+            && (!entry.chroma.is_empty() || entry.duration_ms.is_some_and(|ms| ms < 250))
+    })
+}
+
 impl AudioIndexStore {
     pub fn load(path: &Path) -> Result<Self, AudioIndexError> {
         match fs::read(path) {
@@ -365,19 +505,17 @@ impl AudioIndexStore {
                         let metadata: IndexMetadata =
                             serde_json::from_slice(&bytes).unwrap_or_default();
                         return Ok(Self {
-                            version: INDEX_VERSION,
                             root: metadata.root,
                             enabled: metadata.enabled,
                             entries: BTreeMap::new(),
                         });
                     }
                 };
-                if store.version != INDEX_VERSION {
-                    // 指纹或波形语义变化：保留「已启用」与根目录，只清空条目，
-                    // 让索引在后台安静重建，不再要求用户重新确认。
+                if !entries_complete(&store.entries) {
+                    // 破坏性升级：当前格式要求可用条目带完整旋律指纹，
+                    // 缺字段的旧缓存整体作废，保留「已启用」与根目录后静默重建。
                     store.entries.clear();
                 }
-                store.version = INDEX_VERSION;
                 Ok(store)
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -531,6 +669,8 @@ pub struct PlanAnalysis {
 
 impl AudioIndexStore {
     /// 计算增量同步计划：不持锁、不解码，毫秒级完成。
+    ///
+    /// 旋律指纹与指纹在同一次分析里生成，因此不需要额外的补全阶段。
     pub fn plan_sync(&self, root: &Path, categories: &[Category], songs: &[Song]) -> SyncPlan {
         let normalized_root = normalize_path(root);
         let root_changed = self.root != normalized_root;
@@ -582,8 +722,7 @@ impl AudioIndexStore {
             reused: plan.reused,
             ..IndexSyncReport::default()
         };
-        let mut changed = self.version != INDEX_VERSION || plan.root_changed;
-        self.version = INDEX_VERSION;
+        let mut changed = plan.root_changed;
         if plan.root_changed {
             if !self.entries.is_empty() {
                 self.entries.clear();
@@ -630,6 +769,52 @@ impl AudioIndexStore {
         }
 
         (report, changed)
+    }
+
+    /// 计算声纹补全计划。
+    ///
+    /// 只返回缺少当前模型声纹的条目：已生成的不会重复推理，
+    /// 因此自动同步在增量、中断续跑与升级回填三种情况下都走同一套逻辑，
+    /// 是否真的开跑由调用方按 `pending()` 数量决定。
+    pub fn plan_embeddings(&self, model: &str) -> EmbeddingPlan {
+        let candidates = self
+            .entries
+            .values()
+            .filter(|entry| entry.error.is_none() && !entry.fingerprint.is_empty())
+            .filter(|entry| !entry.has_embeddings_for(model))
+            .map(|entry| EmbeddingCandidate {
+                id: entry.id.clone(),
+                title: entry.title.clone(),
+                path: entry.path.clone(),
+                duration_ms: entry.duration_ms,
+            })
+            .collect();
+        EmbeddingPlan { candidates }
+    }
+
+    /// 写回已生成的声纹；返回实际写入的曲目数。
+    ///
+    /// 任一窗口维度不完整时整首跳过，避免把半成品索引带进检索。
+    pub fn apply_embeddings(&mut self, model: &str, results: EmbeddingResults) -> usize {
+        let mut applied = 0;
+        for (id, windows) in results {
+            let Some(entry) = self.entries.get_mut(&id) else {
+                continue;
+            };
+            if entry.error.is_some()
+                || windows.is_empty()
+                || windows
+                    .iter()
+                    .any(|(_, vector)| vector.len() != EMBEDDING_DIM)
+            {
+                continue;
+            }
+            entry.embedding_model = Some(model.to_owned());
+            entry.embedding_offsets_ms = windows.iter().map(|(offset, _)| *offset).collect();
+            entry.embeddings = windows.into_iter().flat_map(|(_, vector)| vector).collect();
+            applied += 1;
+        }
+        applied
     }
 }
 
@@ -726,6 +911,10 @@ fn failed_entry(candidate: &IndexCandidate, error: &str) -> IndexEntry {
         true_peak_db: None,
         waveform: Vec::new(),
         fingerprint: Vec::new(),
+        embedding_model: None,
+        embedding_offsets_ms: Vec::new(),
+        embeddings: Vec::new(),
+        chroma: Vec::new(),
         analyzed_at_ms: now_ms(),
         error: Some(error.to_owned()),
     }
@@ -754,6 +943,19 @@ fn analyze_file(ffmpeg: &Path, candidate: &IndexCandidate) -> Result<IndexEntry,
     let waveform = compute_waveform(&samples, WAVEFORM_BUCKETS);
     let bpm = estimate_bpm(&samples, ANALYSIS_SAMPLE_RATE);
     let musical_key = estimate_key(&samples, ANALYSIS_SAMPLE_RATE);
+    let chroma = chroma::sequence(&samples, ANALYSIS_SAMPLE_RATE);
+    let decoded_ms =
+        (samples.len() as u64 * 1000 / ANALYSIS_SAMPLE_RATE as u64).min(u32::MAX as u64) as u32;
+    // 标签缺失的容器（少数 MP3 没有 Xing 头）用解码长度兜底；否则整首只会有 1 个声纹窗口。
+    // 解码不足一个和声帧时一律以解码长度为准：`entries_complete` 靠「时长 < 250 ms」
+    // 放过空旋律指纹，若这里保留不可信的标签时长，会让整份索引每次启动都被判为不完整。
+    let duration_ms = if chroma.is_empty() {
+        Some(decoded_ms)
+    } else {
+        candidate
+            .duration_ms
+            .or_else(|| (!samples.is_empty()).then_some(decoded_ms))
+    };
 
     Ok(IndexEntry {
         id: candidate.id.clone(),
@@ -764,7 +966,7 @@ fn analyze_file(ffmpeg: &Path, candidate: &IndexCandidate) -> Result<IndexEntry,
         path: candidate.id.clone(),
         size_bytes: candidate.size_bytes,
         modified_ms: candidate.modified_ms,
-        duration_ms: candidate.duration_ms,
+        duration_ms,
         bpm,
         musical_key,
         integrated_lufs,
@@ -772,9 +974,25 @@ fn analyze_file(ffmpeg: &Path, candidate: &IndexCandidate) -> Result<IndexEntry,
         true_peak_db,
         waveform,
         fingerprint,
+        embedding_model: None,
+        embedding_offsets_ms: Vec::new(),
+        embeddings: Vec::new(),
+        chroma,
         analyzed_at_ms: now_ms(),
         error: None,
     })
+}
+
+/// 分析一段音频的旋律指纹；检索时用于查询音频（截取由 [`chroma::query_segments`] 负责）。
+pub fn analyze_chroma(ffmpeg: &Path, path: &Path) -> Result<Vec<u8>, AudioIndexError> {
+    let (samples, _, _) = decode_mono(ffmpeg, path)?;
+    let chroma = chroma::sequence(&samples, ANALYSIS_SAMPLE_RATE);
+    if chroma.is_empty() {
+        return Err(AudioIndexError::Analyze(
+            "音频没有可用的旋律指纹".to_owned(),
+        ));
+    }
+    Ok(chroma)
 }
 
 /// 读取 Chromaprint 子指纹序列。
@@ -975,9 +1193,7 @@ fn estimate_key(samples: &[f32], sample_rate: u32) -> Option<String> {
     if limit < SIZE * 4 {
         return None;
     }
-    let window: Vec<f64> = (0..SIZE)
-        .map(|index| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * index as f64 / SIZE as f64).cos())
-        .collect();
+    let window = crate::dsp::hann_periodic(SIZE);
     let mut chroma = [0.0_f64; 12];
     let mut frames = 0;
     for start in (0..limit - SIZE).step_by(HOP) {
@@ -986,7 +1202,7 @@ fn estimate_key(samples: &[f32], sample_rate: u32) -> Option<String> {
         for index in 0..SIZE {
             real[index] = samples[start + index] as f64 * window[index];
         }
-        fft(&mut real, &mut imaginary);
+        crate::dsp::fft(&mut real, &mut imaginary);
         for bin in 1..SIZE / 2 {
             let frequency = bin as f64 * sample_rate as f64 / SIZE as f64;
             if !(65.0..=2000.0).contains(&frequency) {
@@ -1032,47 +1248,6 @@ fn estimate_key(samples: &[f32], sample_rate: u32) -> Option<String> {
         NAMES[best.1],
         if best.2 { "m" } else { "" }
     ))
-}
-
-fn fft(real: &mut [f64], imaginary: &mut [f64]) {
-    let length = real.len();
-    let mut reversed = 0;
-    for index in 1..length {
-        let mut bit = length >> 1;
-        while reversed & bit != 0 {
-            reversed ^= bit;
-            bit >>= 1;
-        }
-        reversed ^= bit;
-        if index < reversed {
-            real.swap(index, reversed);
-            imaginary.swap(index, reversed);
-        }
-    }
-    let mut size = 2;
-    while size <= length {
-        let angle = -2.0 * std::f64::consts::PI / size as f64;
-        let root_real = angle.cos();
-        let root_imaginary = angle.sin();
-        for start in (0..length).step_by(size) {
-            let mut phase_real = 1.0;
-            let mut phase_imaginary = 0.0;
-            for offset in 0..size / 2 {
-                let even = start + offset;
-                let odd = even + size / 2;
-                let odd_real = real[odd] * phase_real - imaginary[odd] * phase_imaginary;
-                let odd_imaginary = real[odd] * phase_imaginary + imaginary[odd] * phase_real;
-                real[odd] = real[even] - odd_real;
-                imaginary[odd] = imaginary[even] - odd_imaginary;
-                real[even] += odd_real;
-                imaginary[even] += odd_imaginary;
-                let next_real = phase_real * root_real - phase_imaginary * root_imaginary;
-                phase_imaginary = phase_real * root_imaginary + phase_imaginary * root_real;
-                phase_real = next_real;
-            }
-        }
-        size <<= 1;
-    }
 }
 
 fn duplicate_track(entry: &IndexEntry) -> DuplicateTrack {
@@ -1304,6 +1479,7 @@ pub fn search_by_fingerprint(
                 score,
                 offset_seconds: offset as f64 * FINGERPRINT_FRAME_SECONDS,
                 matched_frames: matched,
+                match_kind: "recording",
             })
         })
         .collect();
@@ -1317,7 +1493,95 @@ pub fn search_by_fingerprint(
     SoundSearchResult {
         query_path: query_path.to_owned(),
         matches,
+        warnings: Vec::new(),
     }
+}
+
+/// 声纹粗排保留的候选数：旋律复核只在这批候选里做，避免全库对齐。
+pub const EMBEDDING_RECALL_LIMIT: usize = 24;
+/// 相似候选的最低展示分数：低于此值的对齐结果没有参考意义。
+/// 与“最多返回 N 首”不冲突——只在候选池里剔除几乎无旋律重合的条目。
+const SIMILAR_FLOOR: f64 = 0.15;
+
+/// 跨版本检索：CLAP 声纹召回 + 旋律对齐复核，返回 `similar` 候选。
+///
+/// CLAP 负责“像不像”的粗筛，但对同风格的不同曲目分辨力不足（实测只差几个千分点）；
+/// 因此候选池内的曲目再用 2 Hz 和声序列按调性与速度对齐，用对齐分数排序。
+/// 排序区分度由旋律对齐提供，但仍按调用方的 `limit` 返回足量候选；
+/// 没有旋律指纹的曲目只在整库都未生成时退回声纹排序。
+pub fn search_by_embedding(
+    entries: &[&IndexEntry],
+    query: &[Vec<f32>],
+    query_chroma: Option<&[u8]>,
+    query_path: &str,
+    model: &str,
+    limit: usize,
+    floor: f64,
+) -> Vec<SoundMatch> {
+    if query.is_empty() || query.iter().any(|vector| vector.len() != EMBEDDING_DIM) {
+        return Vec::new();
+    }
+    let normalized_query = normalize_path(Path::new(query_path));
+    let mut candidates: Vec<(usize, f64, u32)> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.id != normalized_query && entry.has_embeddings_for(model))
+        .filter_map(|(index, entry)| {
+            let mut best = f64::NEG_INFINITY;
+            let mut best_offset = 0_u32;
+            for (offset, stored) in entry.embedding_windows() {
+                for vector in query {
+                    let score = crate::audio_embedding::cosine(vector, stored) as f64;
+                    if score > best {
+                        best = score;
+                        best_offset = offset;
+                    }
+                }
+            }
+            (best >= floor).then_some((index, best, best_offset))
+        })
+        .collect();
+    candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
+    candidates.truncate(EMBEDDING_RECALL_LIMIT.max(limit));
+
+    let chroma_query = query_chroma.filter(|bytes| !bytes.is_empty());
+    let rerank = chroma_query.is_some()
+        && candidates
+            .iter()
+            .any(|(index, _, _)| entries[*index].has_chroma());
+    let mut matches: Vec<SoundMatch> = Vec::new();
+    for (index, clap, clap_offset) in candidates {
+        let entry = entries[index];
+        let aligned = chroma_query
+            .filter(|_| entry.has_chroma())
+            .and_then(|bytes| chroma::match_best(bytes, &entry.chroma).map(|(found, _)| found));
+        if let Some(found) = aligned {
+            matches.push(SoundMatch {
+                track: duplicate_track(entry),
+                score: (found.score as f64).max(0.0),
+                offset_seconds: found.offset_seconds(),
+                matched_frames: 0,
+                match_kind: "similar",
+            });
+        } else if !rerank {
+            matches.push(SoundMatch {
+                track: duplicate_track(entry),
+                score: clap,
+                offset_seconds: clap_offset as f64 / 1000.0,
+                matched_frames: 0,
+                match_kind: "similar",
+            });
+        }
+    }
+    matches.retain(|matched| matched.score >= SIMILAR_FLOOR);
+    matches.sort_by(|left, right| {
+        right
+            .score
+            .total_cmp(&left.score)
+            .then_with(|| left.track.id.cmp(&right.track.id))
+    });
+    matches.truncate(limit);
+    matches
 }
 
 pub fn analyze_query_fingerprint(ffmpeg: &Path, path: &Path) -> Result<Vec<u32>, AudioIndexError> {
@@ -1378,9 +1642,23 @@ mod tests {
             true_peak_db: None,
             waveform: Vec::new(),
             fingerprint,
+            embedding_model: None,
+            embedding_offsets_ms: Vec::new(),
+            embeddings: Vec::new(),
+            chroma: Vec::new(),
             analyzed_at_ms: 1,
             error: None,
         }
+    }
+
+    fn embedded(id: &str, vectors: Vec<Vec<f32>>) -> IndexEntry {
+        let mut entry = entry(id, vec![1, 2, 3]);
+        entry.embedding_model = Some("test-model".to_owned());
+        entry.embedding_offsets_ms = (0..vectors.len() as u32)
+            .map(|index| index * 1_000)
+            .collect();
+        entry.embeddings = vectors.into_iter().flatten().collect();
+        entry
     }
 
     #[test]
@@ -1514,13 +1792,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("audio-index.json");
         let mut store = AudioIndexStore {
-            version: INDEX_VERSION,
             root: "D:/bgm".into(),
             enabled: true,
             entries: BTreeMap::new(),
         };
         let mut sample = entry("a", vec![0, 1, 0xDEAD_BEEF, u32::MAX, 42]);
         sample.waveform = vec![0.0, 0.25, 0.5, 1.0];
+        sample.chroma = vec![9; chroma::CHROMA_DIM * 4];
         store.entries.insert("a".into(), sample);
         store.save(&path).unwrap();
 
@@ -1552,7 +1830,24 @@ mod tests {
         assert!(store.enabled);
         assert_eq!(store.root, "D:/bgm");
         assert!(store.entries.is_empty());
-        assert_eq!(store.version, INDEX_VERSION);
+    }
+
+    #[test]
+    fn legacy_cache_without_chroma_is_discarded_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audio-index.json");
+        let mut store = AudioIndexStore {
+            root: "D:/bgm".into(),
+            enabled: true,
+            entries: BTreeMap::new(),
+        };
+        // 模拟旧缓存：条目可解析，但没有旋律指纹。
+        store.entries.insert("a".into(), entry("a", vec![1, 2, 3]));
+        store.save(&path).unwrap();
+        let loaded = AudioIndexStore::load(&path).unwrap();
+        assert!(loaded.enabled);
+        assert_eq!(loaded.root, "D:/bgm");
+        assert!(loaded.entries.is_empty(), "缺旋律指纹的旧条目必须整体作废");
     }
 
     #[test]
@@ -1764,6 +2059,104 @@ mod tests {
     }
 
     #[test]
+    fn chroma_separates_a_real_clip_from_other_songs() {
+        let Some(ffmpeg) = crate::loudness::ffmpeg_path() else {
+            return;
+        };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let rise = repo.join("../../bgm/epic/rise.mp3");
+        let other = repo.join("../../bgm/cheerful/buttercup.mp3");
+        assert!(
+            rise.is_file(),
+            "missing test audio asset: {} (tracked by git; run git checkout -- bgm/)",
+            rise.display()
+        );
+        assert!(
+            other.is_file(),
+            "missing test audio asset: {} (tracked by git; run git checkout -- bgm/)",
+            other.display()
+        );
+        let rise_chroma = analyze_chroma(&ffmpeg, &rise).unwrap();
+        let other_chroma = analyze_chroma(&ffmpeg, &other).unwrap();
+        assert!(!rise_chroma.is_empty());
+        assert_eq!(rise_chroma.len() % chroma::CHROMA_DIM, 0);
+
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.webm");
+        let output = command(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-y",
+                "-ss",
+                "20",
+                "-t",
+                "20",
+                "-i",
+            ])
+            .arg(&rise)
+            .args(["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "96k"])
+            .arg(&clip)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+
+        let clip_chroma = analyze_chroma(&ffmpeg, &clip).unwrap();
+        let same = chroma::match_best(&clip_chroma, &rise_chroma)
+            .unwrap()
+            .0
+            .score;
+        let different = chroma::match_best(&clip_chroma, &other_chroma)
+            .unwrap()
+            .0
+            .score;
+        assert!(same > 0.8, "same={same}");
+        assert!(same > different + 0.15, "same={same} different={different}");
+    }
+
+    #[test]
+    fn chroma_is_built_with_the_same_analysis_pass() {
+        let Some(ffmpeg) = crate::loudness::ffmpeg_path() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("library");
+        fs::create_dir_all(root.join("epic")).unwrap();
+        let track = root.join("epic/track.wav");
+        let output = command(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=color=pink:duration=8",
+            ])
+            .arg(&track)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let categories = [Category {
+            id: "epic".into(),
+            ..Category::default()
+        }];
+        let mut store = AudioIndexStore::default();
+        let plan = store.plan_sync(&root, &categories, &[]);
+        let analysis = analyze_plan(&plan, Some(&ffmpeg), |_, _, _| {});
+        store.apply_sync(plan, analysis);
+        let entry = store.entries.values().next().unwrap();
+        assert!(
+            entry.has_chroma(),
+            "建立索引时必须同时生成旋律指纹，不能再单独跑一遍"
+        );
+    }
+
+    #[test]
     fn unchanged_library_does_not_rewrite_the_index_file() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("library");
@@ -1786,5 +2179,161 @@ mod tests {
         let (report, changed) = second.apply_sync(plan, PlanAnalysis::default());
         assert!(!changed, "空曲库的重复同步不产生任何变化");
         assert_eq!(report.analyzed + report.removed + report.failed, 0);
+    }
+
+    fn test_vector(first: f32, second: f32) -> Vec<f32> {
+        let mut vector = vec![0.0; EMBEDDING_DIM];
+        vector[0] = first;
+        vector[1] = second;
+        vector
+    }
+
+    #[test]
+    fn embedding_search_ranks_parallel_vectors_first() {
+        let near = embedded("near", vec![test_vector(1.0, 0.0)]);
+        let far = embedded("far", vec![test_vector(0.0, 1.0)]);
+        let entries = [&near, &far];
+        let query = vec![test_vector(1.0, 0.0)];
+        let matches =
+            search_by_embedding(&entries, &query, None, "clip.wav", "test-model", 10, 0.5);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].track.id, "near");
+        assert!((matches[0].score - 1.0).abs() < 1e-5);
+        assert_eq!(matches[0].match_kind, "similar");
+    }
+
+    fn chroma_bytes(frames: usize, seed: u32) -> Vec<u8> {
+        let mut state = seed;
+        (0..frames * chroma::CHROMA_DIM)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 24) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn embedding_search_ranks_by_chroma_and_keeps_requested_count() {
+        let mut truth = embedded("truth", vec![test_vector(1.0, 0.0)]);
+        let mut decoy = embedded("decoy", vec![test_vector(1.0, 0.02)]);
+        let query = vec![test_vector(1.0, 0.0)];
+        let query_chroma = chroma_bytes(40, 3);
+        // 真值曲目在 10 帧（5 秒）后包含查询片段。
+        truth.chroma = [chroma_bytes(10, 9), query_chroma.clone()].concat();
+        decoy.chroma = chroma_bytes(50, 77);
+        let entries = [&truth, &decoy];
+        let matches = search_by_embedding(
+            &entries,
+            &query,
+            Some(&query_chroma),
+            "clip.wav",
+            "test-model",
+            10,
+            0.5,
+        );
+        assert_eq!(matches.len(), 2, "最多返回数应被尊重，不能只剩一条");
+        assert_eq!(matches[0].track.id, "truth");
+        assert!(matches[0].score > 0.8, "score={}", matches[0].score);
+        assert!(
+            matches[1].score < matches[0].score - 0.3,
+            "无关候选应明显低于真值：{:?}",
+            matches
+                .iter()
+                .map(|m| (m.track.id.as_str(), m.score))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            (matches[0].offset_seconds - 5.0).abs() < 1.0,
+            "offset={}",
+            matches[0].offset_seconds
+        );
+
+        // 没有查询旋律指纹时退回声纹排序，保持既有行为。
+        let fallback =
+            search_by_embedding(&entries, &query, None, "clip.wav", "test-model", 10, 0.5);
+        assert_eq!(fallback.len(), 2);
+    }
+
+    #[test]
+    fn embedding_search_skips_entries_without_chroma_when_reranking() {
+        let truth = embedded("truth", vec![test_vector(1.0, 0.0)]);
+        let mut decoy = embedded("decoy", vec![test_vector(1.0, 0.02)]);
+        decoy.chroma = chroma_bytes(30, 11);
+        let entries = [&truth, &decoy];
+        let query = vec![test_vector(1.0, 0.0)];
+        let query_chroma = chroma_bytes(20, 5);
+        let matches = search_by_embedding(
+            &entries,
+            &query,
+            Some(&query_chroma),
+            "clip.wav",
+            "test-model",
+            10,
+            0.5,
+        );
+        assert!(matches.iter().all(|matched| matched.track.id != "truth"));
+    }
+
+    #[test]
+    fn embedding_plan_skips_entries_that_already_have_the_model() {
+        let mut store = AudioIndexStore::default();
+        let fresh = entry("fresh", vec![1, 2, 3]);
+        let done = embedded("done", vec![test_vector(1.0, 0.0)]);
+        store.entries.insert(fresh.id.clone(), fresh);
+        store.entries.insert(done.id.clone(), done);
+
+        let plan = store.plan_embeddings("test-model");
+        assert_eq!(plan.pending(), 1);
+        assert_eq!(plan.candidates[0].id, "fresh");
+
+        // 已生成声纹的条目不会重复进入计划，新增曲目只补它自己。
+        store.entries.insert(
+            "fresh".to_owned(),
+            embedded("fresh", vec![test_vector(1.0, 0.0)]),
+        );
+        assert_eq!(store.plan_embeddings("test-model").pending(), 0);
+    }
+
+    #[test]
+    fn chroma_round_trips_through_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audio-index.json");
+        let mut store = AudioIndexStore {
+            root: "D:/bgm".into(),
+            ..AudioIndexStore::default()
+        };
+        let mut sample = entry("a", vec![1, 2, 3]);
+        sample.chroma = (0..72).map(|value| (value * 3) as u8).collect();
+        store.entries.insert("a".into(), sample);
+        store.save(&path).unwrap();
+        let restored = AudioIndexStore::load(&path).unwrap();
+        let restored = restored.entries.get("a").unwrap();
+        assert!(restored.has_chroma());
+        assert_eq!(restored.chroma.len(), 72);
+        assert_eq!(restored.chroma[10], 30);
+    }
+
+    #[test]
+    fn apply_embeddings_rejects_wrong_dimensions() {
+        let mut store = AudioIndexStore::default();
+        store
+            .entries
+            .insert("track".to_owned(), entry("track", vec![1, 2, 3]));
+        let applied = store.apply_embeddings(
+            "test-model",
+            vec![("track".to_owned(), vec![(0, vec![1.0, 2.0])])],
+        );
+        assert_eq!(applied, 0);
+        assert!(!store.entries["track"].has_embeddings_for("test-model"));
+    }
+
+    #[test]
+    fn embedding_codec_round_trips_through_json() {
+        let source = embedded("track", vec![test_vector(0.5, -0.25)]);
+        let json = serde_json::to_string(&source).unwrap();
+        let restored: IndexEntry = serde_json::from_str(&json).unwrap();
+        assert!(restored.has_embeddings_for("test-model"));
+        assert!((restored.embeddings[0] - 0.5).abs() < 1e-6);
+        assert!((restored.embeddings[1] + 0.25).abs() < 1e-6);
     }
 }

@@ -13,6 +13,7 @@ mod playlist_migration;
 mod separation;
 mod settings;
 mod sherpa_cuda;
+mod sound_embedding;
 mod speech_audio;
 mod speech_bench;
 mod speech_device;
@@ -129,6 +130,8 @@ pub fn run() {
             commands::open_library_dir,
             commands::reveal_track_in_dir,
             commands::audio_index_status,
+            commands::sound_embedding_status,
+            commands::cancel_audio_embeddings,
             commands::build_audio_index,
             commands::disable_audio_index,
             commands::audio_index_for_song,

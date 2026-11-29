@@ -10,6 +10,7 @@ import type {
     DuplicateReport,
     LibraryMutation,
     Song,
+    SoundEmbeddingStatus,
     SoundSearchResult,
 } from '@/lib/types';
 import { reportToast } from '@/stores/actions';
@@ -17,6 +18,7 @@ import { applyMutation } from '@/stores/library';
 import { state } from '@/stores/state';
 
 export const audioIndexStatus = ref<AudioIndexStatus | null>(null);
+export const soundEmbeddingStatus = ref<SoundEmbeddingStatus | null>(null);
 export const audioIndexProgress = ref<AudioIndexProgress | null>(null);
 const manualIndexBuild = ref(false);
 export const audioIndexBusy = computed(() => manualIndexBuild.value || audioIndexProgress.value !== null);
@@ -43,6 +45,24 @@ export async function refreshAudioIndexStatus(): Promise<AudioIndexStatus | null
         console.warn('[audio-index]', error);
     }
     return audioIndexStatus.value;
+}
+
+export async function refreshSoundEmbeddingStatus(): Promise<SoundEmbeddingStatus | null> {
+    try {
+        soundEmbeddingStatus.value = await invoke<SoundEmbeddingStatus>(COMMANDS.soundEmbeddingStatus);
+    } catch (error) {
+        soundEmbeddingStatus.value = null;
+        console.warn('[sound-embedding]', error);
+    }
+    return soundEmbeddingStatus.value;
+}
+
+export async function cancelAudioEmbeddings(): Promise<void> {
+    try {
+        await invoke(COMMANDS.cancelAudioEmbeddings);
+    } catch (error) {
+        console.warn('[sound-embedding]', error);
+    }
 }
 
 export async function buildAudioIndex(): Promise<boolean> {
@@ -179,6 +199,7 @@ export async function installAudioIndex(): Promise<void> {
             () => {
                 clearAudioIndexInfo();
                 void refreshAudioIndexStatus();
+                void refreshSoundEmbeddingStatus();
             },
             { immediate: true },
         );

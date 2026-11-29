@@ -125,6 +125,28 @@ function Resolve-CargoExe {
     return $cargo
 }
 
+# Stage the target-architecture ONNX Runtime into resources/ort/current/.
+#
+# tauri.conf.json lists resources/ort/current/* as a bundle resource, so
+# tauri-build validates that glob while the build script runs. A direct
+# `cargo build` (the portable path) skips Tauri's beforeBuildCommand and
+# therefore never runs `pnpm run stage:ort`; on a clean checkout the glob has
+# no matches and the build fails before any DLL copy step. Stage explicitly
+# with the selected target so the resource always exists for the requested arch.
+function Initialize-OrtRuntime {
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][string]$Target
+    )
+
+    $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $nodeCmd) {
+        throw "node is required to stage ONNX Runtime for $Target"
+    }
+    & $nodeCmd.Source (Join-Path $RepoRoot "scripts\stage-ort.mjs") --target $Target
+    if ($LASTEXITCODE -ne 0) { throw "failed to stage ONNX Runtime for $Target" }
+}
+
 # Refuse to overwrite an artifact while the packaged app is running from it.
 function Assert-NotRunning {
     param([Parameter(Mandatory)][string]$Path)
@@ -216,12 +238,57 @@ function Copy-BundledSeparationModels {
     return $total
 }
 
+# Copies the bundled CLAP sound-embedding model into <Package>\models\ and the
+# target-architecture ONNX Runtime (plus its license material) into <Package>\ort\.
+function Copy-BundledSoundEmbedding {
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][string]$PackageRoot,
+        [Parameter(Mandatory)][ValidateSet("x64", "arm64")][string]$TargetArch
+    )
+
+    $modelSource = Join-Path $RepoRoot "models\sound-embedding\clap-htsat-unfused"
+    $modelTarget = Join-Path $PackageRoot "models\sound-embedding\clap-htsat-unfused"
+    if (-not (Test-Path -LiteralPath $modelSource -PathType Container)) {
+        throw "Missing bundled sound-embedding model: $modelSource (run: git checkout -- models/)"
+    }
+    [System.IO.Directory]::CreateDirectory((Split-Path -Parent $modelTarget)) | Out-Null
+    # Copy the directory CONTENTS. Copying the source directory itself into an
+    # existing destination nests it (clap-htsat-unfused\clap-htsat-unfused) and
+    # leaves the previous top-level files untouched, so an in-place update would
+    # keep serving the old model. Create the target, then overwrite file by file.
+    [System.IO.Directory]::CreateDirectory($modelTarget) | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $modelSource -Force) {
+        Copy-Item -LiteralPath $item.FullName -Destination $modelTarget -Recurse -Force
+    }
+
+    $ortSource = Join-Path $RepoRoot "src-tauri\resources\ort"
+    $ortDll = Join-Path $ortSource "$TargetArch\onnxruntime.dll"
+    if (-not (Test-Path -LiteralPath $ortDll -PathType Leaf)) {
+        throw "Missing $TargetArch ONNX Runtime DLL: $ortDll"
+    }
+    $ortTarget = Join-Path $PackageRoot "ort\$TargetArch"
+    [System.IO.Directory]::CreateDirectory($ortTarget) | Out-Null
+    Copy-Item -LiteralPath $ortDll -Destination $ortTarget -Force
+    foreach ($name in @("LICENSE", "ThirdPartyNotices.txt")) {
+        $file = Join-Path $ortSource $name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "Missing ONNX Runtime license material: $file"
+        }
+        Copy-Item -LiteralPath $file -Destination (Join-Path $PackageRoot "ort") -Force
+    }
+    Write-Host "models/: bundled sound-embedding model + $TargetArch onnxruntime.dll + licenses"
+}
+
 # Verified after assembly: a missing resource must fail packaging here instead of
 # surfacing as a runtime error on the user's machine.
 function Assert-PortableResources {
-    param([Parameter(Mandatory)][string]$Package)
+    param(
+        [Parameter(Mandatory)][string]$Package,
+        [Parameter(Mandatory)][ValidateSet("x64", "arm64")][string]$TargetArch
+    )
 
-    foreach ($relative in @("tfy-bgm.exe", "assets\bg", "voices\prompts.json")) {
+    foreach ($relative in @("tfy-bgm.exe", "assets\bg", "voices\prompts.json", "ort\$TargetArch\onnxruntime.dll", "ort\LICENSE", "ort\ThirdPartyNotices.txt")) {
         if (-not (Test-Path -LiteralPath (Join-Path $Package $relative))) {
             throw "Portable package is missing a resource: $relative"
         }
@@ -232,8 +299,14 @@ function Assert-PortableResources {
             throw "Portable package is missing a separation model: models\$name"
         }
     }
+    $soundDir = Join-Path $Package "models\sound-embedding\clap-htsat-unfused"
+    foreach ($name in @("audio_model_quantized.onnx", "config.json", "preprocessor_config.json")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $soundDir $name) -PathType Leaf)) {
+            throw "Portable package is missing the sound-embedding model file: models\sound-embedding\clap-htsat-unfused\$name"
+        }
+    }
     $models = Join-Path $Package "models"
-    Write-Host ("Resources verified: assets\bg, voices, models ({0})" -f (Format-FileSize ((Get-ChildItem -LiteralPath $models -File | Measure-Object -Property Length -Sum).Sum)))
+    Write-Host ("Resources verified: assets\bg, voices, models incl. sound-embedding ({0})" -f (Format-FileSize ((Get-ChildItem -LiteralPath $models -File -Recurse | Measure-Object -Property Length -Sum).Sum)))
 }
 
 # sherpa-onnx-sys downloads a ~127 MB native archive from GitHub Releases inside

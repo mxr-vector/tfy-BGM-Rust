@@ -43,6 +43,8 @@ symphonia-bundle-mp3 = "0.5"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 # 人声分离直接调用 sherpa-onnx 的 C API：Rust 封装尚未暴露 OfflineSourceSeparation。
 sherpa-onnx-sys = "2"
+# 以声搜声的跨版本识别：CLAP HTSAT 音频嵌入。运行库随包分发，运行时动态加载。
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
 # 首次使用模型时校验 SHA-256 并解压下载的代码包。
 bzip2 = "0.4"
 flate2 = "1"
