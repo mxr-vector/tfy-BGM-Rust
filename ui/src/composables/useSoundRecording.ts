@@ -4,11 +4,18 @@ import { toast } from '@/lib/toast';
 
 const MAX_DURATION_MS = 30_000;
 
+export interface SoundRecordingOptions {
+    /** 关闭浏览器默认的降噪 / 回声消除 / 自动增益，按原始混音录音。每次录音独立生效，停止后麦克风释放即恢复默认。 */
+    disableProcessing?: boolean;
+}
+
 export function useSoundRecording(
     onRecorded: (clip: Blob) => void,
     maxDuration = MAX_DURATION_MS,
     minDuration = 0,
+    options: SoundRecordingOptions = {},
 ) {
+    const { disableProcessing = false } = options;
     const requesting = ref(false);
     const recording = ref(false);
     const elapsedMs = ref(0);
@@ -54,7 +61,11 @@ export function useSoundRecording(
         metering.value = false;
         let stream: MediaStream | undefined;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: disableProcessing
+                    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+                    : true,
+            });
             const input = stream;
             if (disposed) {
                 input.getTracks().forEach((track) => track.stop());

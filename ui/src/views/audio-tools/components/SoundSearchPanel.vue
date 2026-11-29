@@ -33,7 +33,7 @@ const { requesting, recording, elapsedMs, inputLevel, metering, maxDurationMs, m
       toast('没有检测到明显输入，正在按当前录音检索；若识别失败请检查麦克风', 'info');
     }
     void search(clip);
-  }, 30_000, 5_000);
+  }, 30_000, 5_000, { disableProcessing: true });
 watch(recording, (active) => {
   if (active) peakLevel.value = 0;
 });
@@ -161,7 +161,7 @@ function play(track: SoundSearchResult['matches'][number]): void {
         </div>
         <span v-if="noInput" class="recording-warning">未检测到明显输入，请检查麦克风</span>
         <span v-else-if="tooLoud" class="recording-warning">输入过强，可能产生失真</span>
-        <span v-else class="recording-hint">建议录制 10–30 秒清晰片段，翻唱识别需要更完整的旋律</span>
+        <span v-else class="recording-hint">已关闭系统降噪与回声消除以保留伴奏；建议录制 10–30 秒清晰片段</span>
       </div>
     </div>
     <p v-if="soundSearchLoading" class="query-path" role="status">正在识别音频…</p>
