@@ -39,7 +39,7 @@
 
 在优化 worktree 运行，性能脚本为每次运行新建隔离配置及结果目录。状态枚举保存在 [检查点](../openspec/performance-interaction-checkpoint.md)。
 
-`sh
+```sh
 cargo fmt --all -- --check
 cargo check --locked --offline --workspace --all-targets
 cargo test --locked --offline --workspace
@@ -48,7 +48,7 @@ python3 scripts/workspace-perf-fixture.py target/ux-perf/recheck-fixture target/
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
   target/ux-perf/TFY-BGM-Baseline.app target/ux-perf/recheck-fixture target/ux-perf/recheck-pairs \
   --compare-app target/ux-perf/TFY-BGM-UX-Perf-Duplicates.app --runs 5 --sample
-`
+```
 
 最新格式和全目标检查通过，离线工作区测试 302 通过、6 个原有忽略、0 失败，macOS 调试构建和 ad-hoc 签名验证通过。两个原始工作树均干净。所有提交留在本地优化分支，已安装应用保留原样。
 

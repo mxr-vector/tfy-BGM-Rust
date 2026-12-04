@@ -17,13 +17,13 @@
 
 在独立优化工作树编译采样器及运行相同长曲、同一冷却协议。使用新的结果目录及确认过的调试包。
 
-`sh
+```sh
 xcrun clang -std=c17 -Wall -Wextra -Werror -O2 scripts/workspace-memory-sample.c -o target/ux-perf/workspace-memory-sample
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-memory-probe.py \
   target/ux-perf/TFY-BGM-Baseline.app target/ux-perf/TFY-BGM-UX-Perf-Memory.app \
   target/ux-perf/fixture-clean target/ux-perf/memory-playback-pairs \
   target/ux-perf/workspace-memory-sample --pairs 2 --cycles 5 --cooldown 12
-`
+```
 
 ## 长曲复测
 
