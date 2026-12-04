@@ -117,16 +117,16 @@
 设置	wall-blur-less	−	src/view.rs:14474	wallpaper_settings	触发后观察 adjust_wallpaper_blur	待执行	
 设置	wall-blur-more	+	src/view.rs:14492	wallpaper_settings	触发后观察 adjust_wallpaper_blur	待执行	
 节目单	back-to-schedule	返回节目单	src/view.rs:14562	schedule_page	触发后观察 cancel_schedule_edit	待执行	
-节目单	schedule-create	新增节目	src/view.rs:14663	schedule_page	触发后观察 open_schedule_create	待执行	
+节目单	schedule-create	新增节目	src/view.rs:14663	schedule_page	触发后观察 open_schedule_create	候选 GUI	真实打开新节目编辑，存入隔离配置前设置为停用
 节目单	keep-schedule-draft	继续编辑	src/view.rs:15420	schedule_editor	触发后观察 可见状态、选值或目标页	待执行	
 节目单	discard-schedule-draft	放弃更改	src/view.rs:15429	schedule_editor	触发后观察 close_schedule_draft	待执行	
 节目单	schedule-cancel	取消	src/view.rs:15452	schedule_editor	触发后观察 cancel_schedule_edit	待执行	
-节目单	schedule-save	保存节目	src/view.rs:15458	schedule_editor	触发后观察 save_schedule_draft	待执行	
-audio_tools	toggle-index-settings	收起索引管理 / 管理索引	src/view/audio_tools.rs:603	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+节目单	schedule-save	保存节目	src/view.rs:15458	schedule_editor	触发后观察 save_schedule_draft	候选 GUI	空名称显示错误；补名称、选匿名歌曲和自动排期后保存 1 个时段
+audio_tools	toggle-index-settings	收起索引管理 / 管理索引	src/view/audio_tools.rs:603	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	展开索引管理，显示重扫与关闭索引
 audio_tools	retry-index	重试失败文件 / 重新扫描文件	src/view/audio_tools.rs:626	audio_tools_page	触发后观察 poll_audio_tools	待执行	
 audio_tools	toggle-index-failures	收起失败详情 / 查看失败详情	src/view/audio_tools.rs:642	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	disable-index	关闭索引	src/view/audio_tools.rs:658	audio_tools_page	触发后观察 disable_audio_index	待执行	
-audio_tools	enable-index	启用音频索引	src/view/audio_tools.rs:679	audio_tools_page	触发后观察 enable_audio_index	待执行	
+audio_tools	enable-index	启用音频索引	src/view/audio_tools.rs:679	audio_tools_page	触发后观察 enable_audio_index	候选 GUI	原生确认、进度、切页继续，1,803 个已索引，0 项失败
 audio_tools	reveal-hit-{rank}	在访达中显示	src/view/audio_tools.rs:809	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_page	触发后观察 play_key	待执行	
 audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
@@ -135,21 +135,21 @@ audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio
 audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	待执行	
 audio_tools	finish-mic-query	结束并搜索	src/view/audio_tools.rs:944	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	cancel-mic-query	取消	src/view/audio_tools.rs:957	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
-audio_tools	pick-query-audio	选择音频文件…	src/view/audio_tools.rs:975	audio_tools_page	触发后观察 pick_query_audio	待执行	
+audio_tools	pick-query-audio	选择音频文件…	src/view/audio_tools.rs:975	audio_tools_page	触发后观察 pick_query_audio	候选 GUI	原生文件选择器打开合成语音，命中同一录音 100%，位置 0:00
 audio_tools	record-query-audio	录一段声音	src/view/audio_tools.rs:983	audio_tools_page	触发后观察 record_search_audio	待执行	
 audio_tools	query-options	收起搜索选项 / 搜索选项	src/view/audio_tools.rs:992	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	query-less	减少条数	src/view/audio_tools.rs:1014	audio_tools_page	触发后观察 set_query_limit	待执行	
 audio_tools	query-more	增加条数	src/view/audio_tools.rs:1022	audio_tools_page	触发后观察 set_query_limit	待执行	
 audio_tools	reveal-duplicate-{i}-{j}	在访达中显示	src/view/audio_tools.rs:1149	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/audio_tools.rs:1155	audio_tools_page	触发后观察 select_audio_copy	待执行	
-audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI 发现问题	展开约 1,800 个副本时操作超时，系统 sample 确认主线程正在构造所有行；分页修复待签名重测
 audio_tools	trash-duplicates	移入回收站	src/view/audio_tools.rs:1216	audio_tools_page	触发后观察 trash_selected_duplicates	待执行	
 playlist_tools	remove-playlist-link-{index}	移除	src/view/playlist_tools.rs:219	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	stop-playlists	停止读取	src/view/playlist_tools.rs:261	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	add-playlist-url	加入列表	src/view/playlist_tools.rs:281	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
+playlist_tools	add-playlist-url	加入列表	src/view/playlist_tools.rs:281	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	匿名 example.invalid 链接进入列表，显示 1/20
 playlist_tools	paste-playlist-urls	从剪贴板添加	src/view/playlist_tools.rs:302	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	clear-playlist-urls	清空列表	src/view/playlist_tools.rs:316	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	read-playlists	读取歌单	src/view/playlist_tools.rs:328	playlist_page	触发后观察 start_playlist_migration	待执行	
+playlist_tools	clear-playlist-urls	清空列表	src/view/playlist_tools.rs:316	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	错误场景验证后实际清空输入列表
+playlist_tools	read-playlists	读取歌单	src/view/playlist_tools.rs:328	playlist_page	触发后观察 start_playlist_migration	候选 GUI 部分	匿名无效 URL 显示读取失败且可清空；有效歌单未运行
 playlist_tools	preview-playlist-{index}	收起 / 预览	src/view/playlist_tools.rs:439	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	prior-playlist-page	上一页	src/view/playlist_tools.rs:523	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	next-playlist-page	下一页	src/view/playlist_tools.rs:539	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
@@ -197,14 +197,14 @@ speech_tools	record-tts-reference	录制参考音频	src/view/speech_tools.rs:20
 speech_tools	import-tts-reference	导入参考音频…	src/view/speech_tools.rs:2085	speech_voice_panel	触发后观察 import_speech_reference	待执行	
 speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092	speech_voice_panel	触发后观察 preview_speech	待执行	
 导航	library	音乐库	src/view.rs:4068	sidebar	曲库回到当前列表	候选 GUI	导入前 1802 首；口播导入后 1803 首
-导航	favorites	我的收藏	src/view.rs:4068	sidebar	无收藏显示空状态	基线 GUI	已显示还没有收藏
+导航	favorites	我的收藏	src/view.rs:4068	sidebar	无收藏显示空状态	候选 GUI	匿名曲目加入后为 1 首，移除后为空并显示反馈
 导航	schedule	节目单	src/view.rs:4068	sidebar	打开时间轴	候选 GUI	时间轴、本地时间、0 个节目及新增入口可见
 导航	subtitles	字幕生成	src/view.rs:4068	sidebar	打开任务列表	候选 GUI	真实侧栏进入，模型加载及字幕往返通过
 导航	audio-tools	音频工具	src/view.rs:4068	sidebar	打开索引与搜索入口	候选 GUI	音频索引未启用和音频检索入口可见
 导航	playlist	歌单迁移	src/view.rs:4068	sidebar	打开公开链接输入	候选 GUI	公开链接输入、0/20 和空列表禁用态可见
 导航	speech	文生语音	src/view.rs:4068	sidebar	打开文生语音和现有作业	候选 GUI	从曲库往返并保留 WAV，三个阶段可见
-曲库	keyboard-search	⌘F / 搜索 / Esc	src/main.rs:157	bind_keys	输入搜索词后返回对应结果	候选 GUI	⌘F 搜索口播验收文件命中 1 首；长列表搜索在基线命中 60 首
-曲库	result-scroll	曲目窗口滚动	src/view.rs:5203	song_list	长列表保持滚动和行布局	基线 GUI	滚动至第 41 项仍正常
+曲库	keyboard-search	⌘F / 搜索 / Esc	src/main.rs:157	bind_keys	输入搜索词后返回对应结果	候选 GUI	候选 ⌘F 搜索命中 60 首，随后换词命中 2 首
+曲库	result-scroll	曲目窗口滚动	src/view.rs:5203	song_list	长列表保持滚动和行布局	候选 GUI	基线和候选皆滚动到第 41 项，候选返回首项操作收藏
 歌曲和歌词	track-open	底栏曲名/封套	src/view.rs:7988	player_bar	打开歌曲页并保持播放	候选 GUI	播放页显示搜索命中的口播及生成的歌词
 歌曲和歌词	empty-lyrics	歌词空状态	src/view.rs:7511	track_lyrics_panel	无歌词时显示空状态	基线 GUI	出现这首歌还没有歌词
 文生语音	native-script-sheet	脚本编辑、粘贴、保存	src/view/speech_tools.rs:450	edit_speech_text	保存脚本且格式与计数更新	候选 GUI	真实鼠标和纯键盘均可打开原生编辑表单，粘贴并保存匿名脚本
@@ -241,16 +241,21 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	待执行	
 歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	待执行	
 歌曲和歌词	now-playing-lyrics	生成文本回流到播放页	src/view.rs:7781	now_playing_page	当前曲目显示识别文字和高亮	候选 GUI	显示 1 段识别结果与生成完成信息
-底栏	transport-play	播放／暂停	src/view.rs:8283	player_bar	播放与暂停图标切换且位置更新	基线 GUI	实际启动 Alpha，后暂停 Beta
+底栏	transport-play	播放／暂停	src/view.rs:8283	player_bar	播放与暂停图标切换且位置更新	候选 GUI	实际启动 Alpha，队列切换 Beta 后暂停，图标相应改变
 底栏	transport-player-mode	播放模式	src/view.rs:8528	player_bar	切换后图标和提示同步	待执行	
-底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	待执行	
+底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	候选 GUI 部分	点时间轨后 Beta 位置跳到 0:03；拖动未验证
 底栏	transport-volume	音量拖动、静音	src/view.rs:8400	player_bar	图标和音量同步且持久	基线 GUI 部分	实际点静音；拖动和持久待测
 设置	asr-advanced	模型高级设置	src/view.rs:10292	models_settings	展开和收起高级入口	待执行	
 设置	font-picker-selection	选择字体	src/view.rs:10924	font_picker	选择后显示预览且持久	待执行	
 设置	wallpaper-preset	壁纸预设选择	src/view.rs:14399	wallpaper_settings	点击后预览和选中态一致	待执行	
-节目单	schedule-expand	展开节目及安排	src/view.rs:15030	schedule_page	折叠和展开指定节目	待执行	
+节目单	schedule-expand	展开节目及安排	src/view.rs:15030	schedule_page	折叠和展开指定节目	候选 GUI	展开已停用的匿名节目，核对曲目和时段
 系统	accessible-custom-controls	原生可访问性及键盘焦点	src/view/controls.rs	keyboard_control	方向/Tab/Return 焦点可感知，原生辅助技术可访问	候选 GUI 部分	实际验证 ⌘F、⌘逗号及 Tab／回车进入各设置和字幕页。AX 树仍仅暴露原生窗口和菜单
 字幕	asr-signed-loopback	最新签名包真实 Qwen 识别	target/ux-perf/subtitle-gui/asr-api-result.json	ASR 任务	无分离时保留 SRT/LRC 且无音轨	候选 App API	1 段，API 请求到结果 1.04 秒
 文生语音	tts-family-keyboard	模型族选择	src/view/speech_tools.rs	speech_models_panel	焦点可见，回车更新模型族	候选 GUI	键盘完成 Edge→CosyVoice3→Edge，无需下载或访问私人数据
 外观	subtitle-search-alignment	字幕内容与搜索左边距	src/view.rs	subtitle_page / segment_editor_page	字幕列表、编辑器与搜索起点同轴	候选 GUI	1240 pt 窗口，Retina 截图三者左边界同为 x=456
-字幕	editor-live-validation	修改字幕时间时校验提示	src/view.rs	segment_editor_page	错误出现在无效时间，合法后不需另一次保存就消失	候选 GUI 发现问题	纠正非法结束时间后按钮可用，但旧错误仍显示；最新修复待签名复验
+字幕	editor-live-validation	修改字幕时间时校验提示	src/view.rs	segment_editor_page	错误出现在无效时间，合法后不需另一次保存就消失	候选 GUI	合法结束时间输入后，当场清除旧错误；保存后可返回字幕页
+底栏	queue-open-switch	打开队列、播放其中一首、关闭	src/view.rs	queue_layer	队列曲目、当前播放和关闭状态同步	候选 GUI	快捷键显示 2 首，切换 Beta，Esc 关闭且底栏保留 Beta
+曲库	catalog-row-favorite	收藏／取消收藏	src/view.rs	song_list	通知和收藏列表计数及时更新	候选 GUI	加入匿名曲目为 1 首，取消后空状态与操作提示可见
+节目单	schedule-pick-and-arrange	添加曲目、按曲目时长排期	src/view.rs	schedule_editor	选中的歌曲和起止时间进入待保存时段	候选 GUI	选中匿名 Alpha 后自动排入已停用节目，保存的详情显示该曲目
+音频工具	duplicate-page-navigation	上一页文件／下一页文件	src/view/audio_tools.rs	audio_tools_page	可达最后一页，边界正确，保留跨页选择	待执行	待签名验证
+音频工具	duplicate-group-navigation	上一组／下一组	src/view/audio_tools.rs	audio_tools_page	切换组后从第一页开始，保留跨组选择	待执行	待签名验证
