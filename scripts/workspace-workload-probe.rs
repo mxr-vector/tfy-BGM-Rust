@@ -29,6 +29,7 @@ impl Workspace {
         let Ok(workload) = std::env::var("TFY_WORKSPACE_WORKLOAD") else {
             return;
         };
+        eprintln!("TFY_WORKLOAD_BINARY\t{}", env!("CARGO_MANIFEST_DIR"));
         cx.spawn_in(window, async move |this, cx| {
             let result = async {
                 let workload = workload.as_str();
