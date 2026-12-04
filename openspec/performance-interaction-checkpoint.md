@@ -86,3 +86,6 @@
 - 签名候选 `TFY-BGM-UX-Perf-Hud-Styles.app` 已完成回归。旧确认版打开样式窗口实际崩溃，`target/ux-perf/hvv/gui.log` 显示 GPUI 的 hover style already set。修复共用按钮重复安装悬停样式，保持锁定时显示解锁，并添加播放设置入口。原生验证备用解锁、锁定按钮文案、高亮、样式打开以及字体、字号、颜色、提前量、不透明度和宽高调整与重置。播放设置关闭后主窗口恢复，隔离偏好 desktopLyricsEnabled=false，随后正常退出。浮窗直接解锁热区及样式窗口的独立原生关闭还有 CUA 观测边界。
 - 调试过程两次遇到系统的测试版窗口恢复弹窗。原生点击该测试包的 Don’t Reopen 后隔离曲库正常就绪。真实回归证据使用 1,803 首匿名曲库，日志 `target/ux-perf/hs/gui.log`。另有超长测试配置路径触发 SUN_LEN，内存脚本已改用短路径临时独立配置。工作区格式与全目标检查及测试 302 通过，无新增忽略。最新签名验证通过。
 - 两对内核内存长曲采样已启动，短路径目录 `target/ux-perf/mem1`。过程中不要启动其他测试副本，待完成后从每次的 stages.jsonl 和 samples.tsv 计算每圈峰值与固定 12 秒冷却尾部，并核对子进程。
+
+- 菜单栏计数专项完成。`target/ux-perf/fc/gui.log` 有真实三轮开关对应的 AppKit 增删 0→1→0，isVisible 全为 true。菜单栏恢复和退出命令仍独立待实测。
+- 真实七入口各五次的 GPUI 帧回调原始记录在 `target/ux-perf/{fb,fc}/gui.log`。同条件回调中位数约 9–15 ms，未见普遍改善；启动各一条。下一帧任务在临时 GPUI 加 Metal drawable 回调，获得真正呈现时间后跑五对独立启动。当前测量与已交付的 PCM 内存候选是隔离包。
