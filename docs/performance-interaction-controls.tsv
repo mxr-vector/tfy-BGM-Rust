@@ -23,16 +23,16 @@
 字幕	cancel-segment-edit	取消	src/view.rs:6562	segment_editor_page	触发后观察 可见状态、选值或目标页	待执行	
 字幕	add-subtitle-segment	添加分段	src/view.rs:6611	segment_editor_page	触发后观察 add_segment	待执行	
 字幕	remove-subtitle-segment	删除此段	src/view.rs:6619	segment_editor_page	触发后观察 remove_segment	待执行	
-字幕	save-subtitle-segments	保存分段	src/view.rs:6628	segment_editor_page	触发后观察 save_subtitle_segments	待执行	
+字幕	save-subtitle-segments	保存分段	src/view.rs:6628	segment_editor_page	触发后观察 save_subtitle_segments	候选 GUI	无效时拒绝保存，修正并保存后预览显示新文本
 字幕	select-pending-subtitle-{pending_id}	选择	src/view.rs:7031	subtitle_page	触发后观察 open_subtitle_generation	待执行	
 字幕	remove-pending-subtitle-{pending_id}	移除	src/view.rs:7039	subtitle_page	触发后观察 可见状态、选值或目标页	待执行	
 字幕	preview-subtitle-{}	预览	src/view.rs:7098	subtitle_page	触发后观察 preview_subtitle_record	候选 GUI	用键盘触发真实预览，显示 1 段及 SRT/LRC
-字幕	edit-subtitle-segments-{}	分段编辑	src/view.rs:7110	subtitle_page	触发后观察 open_segment_editor	待执行	
+字幕	edit-subtitle-segments-{}	分段编辑	src/view.rs:7110	subtitle_page	触发后观察 open_segment_editor	候选 GUI	打开编辑器显示开始、结束、文本
 字幕	export-subtitle-{}	导出	src/view.rs:7122	subtitle_page	触发后观察 export_subtitle_record	待执行	
 字幕	delete-subtitle-{}	删除	src/view.rs:7130	subtitle_page	触发后观察 remove_subtitle_record	待执行	
 字幕	open-vocals / open-accompaniment	打开人声／伴奏	src/view.rs:7180	subtitle_page	触发后观察 open_separated_audio	待执行	
 字幕	reveal-vocals / reveal-accompaniment / reveal-srt / reveal-lrc	在访达显示音轨或字幕	src/view.rs:7244	subtitle_page	触发后观察 reveal_subtitle_delivery	候选 GUI 部分	未分离记录预览仅显示 SRT/LRC；打开访达和有音轨两种状态待跑
-字幕	generate-selected-subtitle	选择曲目…	src/view.rs:7302	subtitle_page	触发后观察 open_song_picker	待执行	
+字幕	generate-selected-subtitle	选择曲目…	src/view.rs:7302	subtitle_page	触发后观察 open_song_picker	候选 GUI	真实带筛选的选择曲目弹层，搜索匿名语音并加入待生成
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7316	subtitle_page	触发后观察 prompt_for_import	待执行	
 字幕	refresh-subtitles	刷新	src/view.rs:7326	subtitle_page	触发后观察 reload_subtitle_catalog	待执行	
 字幕	subtitle-separation-enabled	人声分离	src/view.rs:7390	subtitle_page	触发后观察 update_settings	候选 GUI	真实关闭人声分离，使用原始音频完成识别
@@ -173,10 +173,10 @@ speech_tools	edit-speech-text	编辑脚本	src/view/speech_tools.rs:1251	speech_
 speech_tools	paste-tts-text	粘贴文字	src/view/speech_tools.rs:1261	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	import-tts-text	导入文件…	src/view/speech_tools.rs:1280	speech_script_panel	触发后观察 choose_speech_text	待执行	
 speech_tools	speech-preview-toggle	收起分段 / 预览分段	src/view/speech_tools.rs:1288	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	候选 GUI 部分	切 SRT 显示无效时间码错误，切回 TXT 即恢复；LRC 待单独验证
 speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:1334	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	待执行	文生语音布局可见；此控件尚未单击
-speech_tools	toggle-tts-models	收起模型管理 / 模型管理	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	待执行	文生语音布局可见；此控件尚未单击
+speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
 speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	待执行	
 speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	待执行	
 speech_tools	save-tts-wav	保存 WAV…	src/view/speech_tools.rs:1670	speech_delivery_bar	触发后观察 save_speech	待执行	
@@ -184,7 +184,7 @@ speech_tools	toggle-tts-preview	停止试听 / 试听	src/view/speech_tools.rs:1
 speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	speech_delivery_bar	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	待执行	
 speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	待执行	
-speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	候选 GUI	实际取消显示「语音任务已取消」；可立即重新合成
 speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	待执行	
 speech_tools	voice-cat-{}	candidate.label()	src/view/speech_tools.rs:1809	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	edge-voice-{}	label	src/view/speech_tools.rs:1828	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
@@ -207,7 +207,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 曲库	result-scroll	曲目窗口滚动	src/view.rs:5203	song_list	长列表保持滚动和行布局	基线 GUI	滚动至第 41 项仍正常
 歌曲和歌词	track-open	底栏曲名/封套	src/view.rs:7988	player_bar	打开歌曲页并保持播放	候选 GUI	播放页显示搜索命中的口播及生成的歌词
 歌曲和歌词	empty-lyrics	歌词空状态	src/view.rs:7511	track_lyrics_panel	无歌词时显示空状态	基线 GUI	出现这首歌还没有歌词
-文生语音	native-script-sheet	脚本编辑、粘贴、保存	src/view/speech_tools.rs:450	edit_speech_text	保存脚本且格式与计数更新	候选 GUI	实际打开编辑表单、粘贴并保存匿名脚本
+文生语音	native-script-sheet	脚本编辑、粘贴、保存	src/view/speech_tools.rs:450	edit_speech_text	保存脚本且格式与计数更新	候选 GUI	真实鼠标和纯键盘均可打开原生编辑表单，粘贴并保存匿名脚本
 文生语音	synthesis-primary	生成语音与切页返回	src/view/speech_tools.rs:1481	speech_delivery_bar	显示进度与试听、保存	候选 GUI	1/1 进度，往返后保留 24 kHz／5.9 秒结果
 字幕	opened-from-track	歌曲页 生成字幕	src/view.rs:7692	now_playing_page	打开字幕页并选中当前曲目	基线 GUI	选中匿名 Beta
 设置	general-tab	常规	src/view.rs:8814	settings_layer	显示应用主题及行为	候选 GUI	⌘逗号打开，Tab 显示常规页焦点
@@ -220,24 +220,24 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 系统	native-login-item	登录时启动	src/view.rs:10742	general_settings	需系统授权改变登录启动	阻塞	本轮范围无系统设置变化
 系统	native-microphone	录音和系统授权	src/microphone.rs	record	授权后录音，拒绝时可恢复	阻塞	真实麦克风未启用，待授权
 系统	native-menus	应用/文件/编辑/前往/播放	src/main.rs	install_menus	菜单按项目分组，常用项目可达	基线 GUI 结构	AX 检查了菜单实例，未逐菜单触发
-曲库	loopback-start	签名 App 启动	scripts/workspace-perf-probe.py	probe	匿名目录返回 1,802 首且 ready	基线及候选 App API	三轮中位数 361.9→589.9 ms；保留全部观测，GUI 可操作时间另计
-底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	首曲 34.6→30.3 ms，切歌 27.8→34.3 ms
-曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	曲库播放单核 CPU 38.58%→26.58%，单独列出空闲数据和采样口径
+曲库	loopback-start	签名 App 启动	scripts/workspace-perf-probe.py	probe	匿名目录返回 1,802 首且 ready	基线及候选 App API	五次交错复测正中值 355.8→380.7 ms；真实 GUI 首次可操作帧仍待测
+底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms
+曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
 曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	五轮真实键盘切页，结束后第 1–6 秒 RSS 中位数 193.06→192.22 MiB；不判定长期内存趋势
-导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	待执行	与回环 API 启动时间分别报告
+导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	Instruments 两份 App Launch 有 AppKit 生命周期，候选缺 Foreground，未测到可操作帧
 字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	识别完成后往返保留结果且实际显示歌词；未确认开始时仍在后台运行，直接识别无取消入口
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
-文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	待执行	
+文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
 系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI 部分	用 Tab 及回车实际验证独立副本的开关 关→开→关；工具仅显示 App 窗口，系统菜单栏图标计数待验证
-系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	播放、切歌、关闭且按钮有反馈	候选 GUI 部分	使用桌面歌词快捷键，当前 AX 仍仅列出主窗口；HUD 按钮未触发
+系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	播放、切歌、关闭且按钮有反馈	候选 GUI 部分	已有 ASR 和匿名歌词时，执行快捷键，隔离配置记录 HUD 成功打开；工具只能显示主窗口，HUD 控件待操作
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	待执行	
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
 曲库	folder-open	音乐文件夹	src/view.rs:4309	sidebar	打开隔离曲库目录管理	待执行	
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7331	subtitle_page	打开原生文件面板、明确目录和分类并导入	候选 GUI	24 kHz 匿名 WAV 实际导入 epic
-字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI 部分	本地修复后实测再次生成显示第 1/1 段、列表「正在重新生成」和侧栏「字幕处理中」；首次生成行仍需独立复测
+字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI	首次识别「生成中」、重新识别「正在重新生成」，任务栏均为「字幕处理中」
 字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	待执行	
 歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	待执行	
 歌曲和歌词	now-playing-lyrics	生成文本回流到播放页	src/view.rs:7781	now_playing_page	当前曲目显示识别文字和高亮	候选 GUI	显示 1 段识别结果与生成完成信息
@@ -251,3 +251,6 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 节目单	schedule-expand	展开节目及安排	src/view.rs:15030	schedule_page	折叠和展开指定节目	待执行	
 系统	accessible-custom-controls	原生可访问性及键盘焦点	src/view/controls.rs	keyboard_control	方向/Tab/Return 焦点可感知，原生辅助技术可访问	候选 GUI 部分	实际验证 ⌘F、⌘逗号及 Tab／回车进入各设置和字幕页。AX 树仍仅暴露原生窗口和菜单
 字幕	asr-signed-loopback	最新签名包真实 Qwen 识别	target/ux-perf/subtitle-gui/asr-api-result.json	ASR 任务	无分离时保留 SRT/LRC 且无音轨	候选 App API	1 段，API 请求到结果 1.04 秒
+文生语音	tts-family-keyboard	模型族选择	src/view/speech_tools.rs	speech_models_panel	焦点可见，回车更新模型族	候选 GUI	键盘完成 Edge→CosyVoice3→Edge，无需下载或访问私人数据
+外观	subtitle-search-alignment	字幕内容与搜索左边距	src/view.rs	subtitle_page / segment_editor_page	字幕列表、编辑器与搜索起点同轴	候选 GUI	1240 pt 窗口，Retina 截图三者左边界同为 x=456
+字幕	editor-live-validation	修改字幕时间时校验提示	src/view.rs	segment_editor_page	错误出现在无效时间，合法后不需另一次保存就消失	候选 GUI 发现问题	纠正非法结束时间后按钮可用，但旧错误仍显示；最新修复待签名复验
