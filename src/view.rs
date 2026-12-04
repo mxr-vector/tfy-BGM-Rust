@@ -11123,6 +11123,22 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(
+                        self.desktop_lyrics.overlay.is_some() && self.desktop_lyrics.style.locked,
+                        |row| {
+                            row.child(self.tiny_button(
+                                "解除锁定",
+                                "desktop-lyrics-unlock",
+                                cx,
+                                |this, _, cx| {
+                                    let mut style = this.desktop_lyrics.style.clone();
+                                    style.locked = false;
+                                    this.apply_desktop_lyrics_style(style, cx);
+                                    cx.notify();
+                                },
+                            ))
+                        },
+                    )
                     .when(self.desktop_lyrics.overlay.is_some(), |row| {
                         row.child(self.tiny_button(
                             "样式",

@@ -256,32 +256,32 @@ impl Render for Overlay {
                 panel.font_family(SharedString::from(self.style.font_family.clone()))
             })
             .child(div().w_full().px_8().child(lyrics))
-            .when(!self.style.locked || self.unlock_hot, |panel| {
-                panel.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .h(px(36.))
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .pr_2()
-                        .when(!self.style.locked, |bar| {
-                            bar.child(button(
-                                "lyrics-settings",
-                                "歌词样式",
-                                self.handle.clone(),
-                                Event::Settings,
-                            ))
-                            .child(button(
-                                "lyrics-close",
-                                "关闭",
-                                self.handle.clone(),
-                                Event::Close,
-                            ))
-                        })
-                        .child(button(
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .h(px(36.))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pr_2()
+                    .when(!self.style.locked, |bar| {
+                        bar.child(hud_button(
+                            "lyrics-settings",
+                            "歌词样式",
+                            self.handle.clone(),
+                            Event::Settings,
+                        ))
+                        .child(hud_button(
+                            "lyrics-close",
+                            "关闭",
+                            self.handle.clone(),
+                            Event::Close,
+                        ))
+                    })
+                    .child(
+                        hud_button(
                             "lyrics-lock",
                             if self.style.locked {
                                 "解锁"
@@ -290,9 +290,12 @@ impl Render for Overlay {
                             },
                             self.handle.clone(),
                             Event::Style(style),
-                        )),
-                )
-            })
+                        )
+                        .when(self.style.locked && !self.unlock_hot, |button| {
+                            button.opacity(0.84)
+                        }),
+                    ),
+            )
     }
 }
 
@@ -472,6 +475,18 @@ fn setting(title: &str) -> gpui::Div {
         .child(div().flex_1().text_sm().child(title.to_owned()))
 }
 
+fn hud_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    handler: Handler,
+    event: Event,
+) -> gpui::Stateful<gpui::Div> {
+    button(id, label, handler, event)
+        .bg(rgb(0x283940))
+        .text_color(rgb(0xe6f4ee))
+        .hover(|style| style.bg(rgb(0x385149)))
+}
+
 fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -483,11 +498,8 @@ fn button(
         .rounded_sm()
         .px_2()
         .py_1()
-        .bg(rgb(0x283940))
-        .text_color(rgb(0xe6f4ee))
         .text_xs()
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x385149)))
         .child(label.into())
         .on_click(move |_: &ClickEvent, _, cx| handler(event.clone(), cx))
 }

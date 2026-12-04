@@ -82,3 +82,7 @@
 - 实际新增 HUD 持续显示解锁和播放设置备用入口，待正确签名包原生回归后提交。完整工作区测试为 302 通过、6 原有忽略。一次共享 Cargo target 的签名副本误装了诊断二进制，GUI 结果已排除。新独立构建目录 `target/ux-perf/hud-delivery-target`，正在构建 `TFY-BGM-UX-Perf-Hud-Verified.app`，包装检查要求存在真实解锁控件且无诊断标记。上一误包进程记录在 `target/ux-perf/hud-recovery-gui/gui.pid`，停进程前按其完整路径核对。
 - 临时诊断工作树和签名包 `frame-probe-{baseline,candidate}`、`TFY-BGM-Frame-{Baseline,Candidate}.app` 已存在并通过签名。当前标记为 GPUI 路由进入 Render 到下一显示回调。尚未确认实际呈现或首次可点击时间，也尚未跑同条件五对。AppKit 菜单栏观察记录实际 NSStatusItem 增删及 isVisible。
 - 新内存采样器 `scripts/workspace-memory-sample.c` 已在真实匿名父子进程上运行。HUD 的空闲识别工作进程单点内核物理占用约 1.0 GiB、RSS 约 16 MiB，vmmap 显示约 1.0 GiB 已换出，主要 Malloc Large / Small。这是熟模型快照，缺乏同条件循环和卸载证据。详见 [内存验收](../docs/performance-interaction-memory.md)。最先进行配对长曲循环和真实 HUD 恢复回归，再用相同匿名输入测字幕直识别、双轨和语音生成过程。
+
+- 签名候选 `TFY-BGM-UX-Perf-Hud-Styles.app` 已完成回归。旧确认版打开样式窗口实际崩溃，`target/ux-perf/hvv/gui.log` 显示 GPUI 的 hover style already set。修复共用按钮重复安装悬停样式，保持锁定时显示解锁，并添加播放设置入口。原生验证备用解锁、锁定按钮文案、高亮、样式打开以及字体、字号、颜色、提前量、不透明度和宽高调整与重置。播放设置关闭后主窗口恢复，隔离偏好 desktopLyricsEnabled=false，随后正常退出。浮窗直接解锁热区及样式窗口的独立原生关闭还有 CUA 观测边界。
+- 调试过程两次遇到系统的测试版窗口恢复弹窗。原生点击该测试包的 Don’t Reopen 后隔离曲库正常就绪。真实回归证据使用 1,803 首匿名曲库，日志 `target/ux-perf/hs/gui.log`。另有超长测试配置路径触发 SUN_LEN，内存脚本已改用短路径临时独立配置。工作区格式与全目标检查及测试 302 通过，无新增忽略。最新签名验证通过。
+- 两对内核内存长曲采样已启动，短路径目录 `target/ux-perf/mem1`。过程中不要启动其他测试副本，待完成后从每次的 stages.jsonl 和 samples.tsv 计算每圈峰值与固定 12 秒冷却尾部，并核对子进程。
