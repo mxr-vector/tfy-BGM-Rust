@@ -821,57 +821,56 @@ impl Workspace {
 
         let family_tabs = Family::ALL.map(|candidate| {
             let active = family == candidate;
-            div()
-                .id(SharedString::from(format!(
-                    "tts-family-{}",
-                    candidate.label()
-                )))
-                .flex_1()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .cursor_pointer()
-                .bg(if active {
-                    fade(theme_color(ACCENT), 0.13)
-                } else {
-                    fade(theme_color(CONTROL_TINT), 0.04)
-                })
-                .border_1()
-                .border_color(if active {
-                    fade(theme_color(ACCENT), 0.45)
-                } else {
-                    fade(theme_color(LINE), 1.0)
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let state = &mut this.speech_tools;
-                    if state.family != candidate && state.job.is_none() {
-                        state.family = candidate;
-                        let first = Model::by_family(candidate)[0];
-                        state.session = None;
-                        state.model = first;
-                        state.input_changed();
-                        state.refresh_model();
-                        state.refresh_source(&this.library, cx);
-                    }
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if active {
-                            theme_color(ACCENT)
-                        } else {
-                            theme_color(TEXT)
-                        })
-                        .child(candidate.label()),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(theme_color(MUTED))
-                        .child(candidate.subtitle()),
-                )
+            controls::keyboard_control(
+                SharedString::from(format!("tts-family-{}", candidate.label())),
+                self.keyboard_focus_visible,
+            )
+            .flex_1()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(if active {
+                fade(theme_color(ACCENT), 0.13)
+            } else {
+                fade(theme_color(CONTROL_TINT), 0.04)
+            })
+            .border_1()
+            .border_color(if active {
+                fade(theme_color(ACCENT), 0.45)
+            } else {
+                fade(theme_color(LINE), 1.0)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let state = &mut this.speech_tools;
+                if state.family != candidate && state.job.is_none() {
+                    state.family = candidate;
+                    let first = Model::by_family(candidate)[0];
+                    state.session = None;
+                    state.model = first;
+                    state.input_changed();
+                    state.refresh_model();
+                    state.refresh_source(&this.library, cx);
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if active {
+                        theme_color(ACCENT)
+                    } else {
+                        theme_color(TEXT)
+                    })
+                    .child(candidate.label()),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme_color(MUTED))
+                    .child(candidate.subtitle()),
+            )
         });
 
         let variants = Model::by_family(family)
@@ -1217,8 +1216,7 @@ impl Workspace {
         tool_panel()
             .child(tool_header("1. 输入脚本", subtitle))
             .child(
-                div()
-                    .id("speech-script-area")
+                controls::keyboard_control("speech-script-area", self.keyboard_focus_visible)
                     .px_4()
                     .py_3()
                     .min_h(px(82.))
