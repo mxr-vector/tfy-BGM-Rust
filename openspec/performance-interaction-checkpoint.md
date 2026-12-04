@@ -76,3 +76,9 @@
 | 合计 | 260 |
 
 优先验证菜单栏控件、HUD 浮窗和首帧。之前通过的场景沿用原始证据。
+
+- 接续后有两项保护范围变化。新增内存专项与复测。只有必要 UI 及性能验收完成后，核对实际 GPUI 远端、待推提交和隐私边界，才普通推送同名优化分支及核验远端 SHA。
+- 使用 1,803 首匿名库的 a1b83c4 签名包，真实操作菜单栏开关五次，同隔离配置第二次启动正常退出。CoreGraphics 回报了主窗口和 760×120 pt 的歌词浮窗，菜单栏图标未计入本进程的窗口列表，实例数待诊断包。真实点击锁定，用截图确认已合成歌词和逐字高亮，锁定后原有解锁入口不可见。浮窗依据主窗口坐标和 CoreGraphics 窗口几何找到了真实原生入口。路径 `target/ux-perf/hud-tray-resume/`。
+- 实际新增 HUD 持续显示解锁和播放设置备用入口，待正确签名包原生回归后提交。完整工作区测试为 302 通过、6 原有忽略。一次共享 Cargo target 的签名副本误装了诊断二进制，GUI 结果已排除。新独立构建目录 `target/ux-perf/hud-delivery-target`，正在构建 `TFY-BGM-UX-Perf-Hud-Verified.app`，包装检查要求存在真实解锁控件且无诊断标记。上一误包进程记录在 `target/ux-perf/hud-recovery-gui/gui.pid`，停进程前按其完整路径核对。
+- 临时诊断工作树和签名包 `frame-probe-{baseline,candidate}`、`TFY-BGM-Frame-{Baseline,Candidate}.app` 已存在并通过签名。当前标记为 GPUI 路由进入 Render 到下一显示回调。尚未确认实际呈现或首次可点击时间，也尚未跑同条件五对。AppKit 菜单栏观察记录实际 NSStatusItem 增删及 isVisible。
+- 新内存采样器 `scripts/workspace-memory-sample.c` 已在真实匿名父子进程上运行。HUD 的空闲识别工作进程单点内核物理占用约 1.0 GiB、RSS 约 16 MiB，vmmap 显示约 1.0 GiB 已换出，主要 Malloc Large / Small。这是熟模型快照，缺乏同条件循环和卸载证据。详见 [内存验收](../docs/performance-interaction-memory.md)。最先进行配对长曲循环和真实 HUD 恢复回归，再用相同匿名输入测字幕直识别、双轨和语音生成过程。
