@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-RUST_MARKER = """use std::sync::OnceLock;
+RUST_MARKER = r"""use std::sync::OnceLock;
 use std::time::Instant;
 
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
@@ -30,7 +30,7 @@ impl FrameMarker {
     }
 
     pub(crate) fn record(&self, stage: &str) {
-        eprintln!("TFY_FRAME\\t{}\\t{stage}\\t{}", self.route, self.started.elapsed().as_micros());
+        eprintln!("TFY_FRAME\t{}\t{stage}\t{}", self.route, self.started.elapsed().as_micros());
     }
 }
 """
@@ -97,31 +97,128 @@ def prepare(root):
         ),
         (
             "            Ok(Self {\n                bar,\n                item,",
-            """            let count = PROBE_TRAY_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            eprintln!("TFY_TRAY\\\\tadd\\\\t{count}\\\\t{}", item.isVisible());
+            r"""            let count = PROBE_TRAY_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            eprintln!("TFY_TRAY\tadd\t{count}\t{}", item.isVisible());
             Ok(Self {
                 bar,
-                item,""".replace("\\\\", "\\"),
+                item,""",
         ),
         (
             "            self.bar.removeStatusItem(&self.item);\n",
-            """            self.bar.removeStatusItem(&self.item);
+            r"""            self.bar.removeStatusItem(&self.item);
             let count = PROBE_TRAY_COUNT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) - 1;
-            eprintln!("TFY_TRAY\\\\tremove\\\\t{count}");
-""".replace("\\\\", "\\"),
+            eprintln!("TFY_TRAY\tremove\t{count}");
+""",
         ),
     ])
     marker.write_text(RUST_MARKER)
 
 
+METAL_HOOK = r"""
+#[cfg(target_os = "macos")]
+type FrameProbeObserver = Box<dyn FnOnce(f64) + Send>;
+
+#[cfg(target_os = "macos")]
+thread_local! {
+    pub(crate) static FRAME_PROBE_OBSERVER: std::cell::RefCell<Option<FrameProbeObserver>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Observes the presentation timestamp of the next drawable in the test view.
+#[cfg(target_os = "macos")]
+pub fn observe_next_probe_drawable(observer: impl FnOnce(f64) + Send + 'static) {
+    FRAME_PROBE_OBSERVER.with(|next| *next.borrow_mut() = Some(Box::new(observer)));
+}
+
+/// Returns the media host time used by Metal presentation timestamps.
+#[cfg(target_os = "macos")]
+pub fn probe_media_time() -> f64 {
+    #[link(name = "QuartzCore", kind = "framework")]
+    unsafe extern "C" {
+        fn CACurrentMediaTime() -> f64;
+    }
+    unsafe { CACurrentMediaTime() }
+}
+"""
+
+
+def prepare_metal(gpui):
+    library = gpui / "src" / "gpui.rs"
+    if "FRAME_PROBE_OBSERVER" in library.read_text():
+        return
+    renderer = gpui / "src" / "platform" / "mac" / "metal_renderer.rs"
+    rewrite(renderer, [
+        (
+            "                    if self.presents_with_transaction {",
+            """                    if let Some(observer) = crate::FRAME_PROBE_OBSERVER.with(|next| next.take()) {
+                        let observer = Mutex::new(Some(observer));
+                        let block = ConcreteBlock::new(move |drawable: &metal::DrawableRef| {
+                            if let Some(observer) = observer.lock().take() {
+                                observer(drawable.presented_time());
+                            }
+                        }).copy();
+                        drawable.add_presented_handler(&block);
+                    }
+                    if self.presents_with_transaction {""",
+        ),
+    ])
+    with library.open("a") as file:
+        file.write(METAL_HOOK)
+
+
+def enable_metal(root):
+    marker = root / "src" / "frame_probe.rs"
+    rewrite(marker, [
+        ("static PROCESS_START: OnceLock<Instant>", "static PROCESS_START: OnceLock<(Instant, f64)>"),
+        ("PROCESS_START.set(Instant::now())", "PROCESS_START.set((Instant::now(), gpui::probe_media_time()))"),
+        ("    started: Instant,", "    started: Instant,\n    media_start: f64,"),
+        (
+            '            started: *PROCESS_START.get().expect("initialized by main"),',
+            '            started: PROCESS_START.get().expect("initialized by main").0,\n'
+            '            media_start: PROCESS_START.get().expect("initialized by main").1,',
+        ),
+        (
+            "        Self { route, started: Instant::now() }",
+            "        Self { route, started: Instant::now(), media_start: gpui::probe_media_time() }",
+        ),
+        (
+            "    pub(crate) fn record(&self, stage: &str) {",
+            r"""    pub(crate) fn watch_presentation(&self) {
+        let route = self.route;
+        let media_start = self.media_start;
+        gpui::observe_next_probe_drawable(move |presented| {
+            if presented >= media_start {
+                eprintln!("TFY_FRAME\t{route}\tmetal_presented\t{:.0}", (presented - media_start) * 1_000_000.0);
+            } else {
+                eprintln!("TFY_FRAME_UNAVAILABLE\t{route}\t{presented}");
+            }
+        });
+    }
+
+    pub(crate) fn record(&self, stage: &str) {""",
+        ),
+    ])
+    rewrite(root / "src" / "view.rs", [
+        ('            marker.record("render_entry");', '            marker.record("render_entry");\n            marker.watch_presentation();'),
+    ])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disposable_worktree", type=Path)
+    parser.add_argument("--metal-gpui", type=Path, help="disposable copy of the GPUI 0.2.2 crate")
     args = parser.parse_args()
     root = args.disposable_worktree.resolve()
     if not (root / ".git").is_file() or "frame-probe" not in root.name:
         parser.error("use a disposable frame-probe worktree")
+    if args.metal_gpui:
+        gpui = args.metal_gpui.resolve()
+        if not gpui.name.startswith("gpui-frame-probe") or not (gpui / "Cargo.toml").is_file():
+            parser.error("use a disposable gpui-frame-probe copy")
+        prepare_metal(gpui)
     prepare(root)
+    if args.metal_gpui:
+        enable_metal(root)
 
 
 if __name__ == "__main__":
