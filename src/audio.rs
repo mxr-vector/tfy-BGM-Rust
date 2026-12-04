@@ -957,17 +957,23 @@ fn loop_frames(track: &PcmTrack, region: Option<(f64, f64)>) -> Option<(usize, u
 }
 
 fn decode_pcm(decoder: impl Source, is_current: impl Fn() -> bool) -> Result<PcmTrack, String> {
-    if decoder
-        .total_duration()
-        .is_some_and(|duration| duration > MAX_DECODE_DURATION)
-    {
+    let duration = decoder.total_duration();
+    if duration.is_some_and(|duration| duration > MAX_DECODE_DURATION) {
         return Err(TRACK_TOO_LONG.into());
     }
     let sample_rate = decoder.sample_rate();
     let channels = decoder.channels();
-    let duration_limit =
-        MAX_DECODE_DURATION.as_secs() * u64::from(sample_rate.get()) * u64::from(channels.get());
+    let samples_per_second = u64::from(sample_rate.get()) * u64::from(channels.get());
+    let duration_limit = MAX_DECODE_DURATION.as_secs() * samples_per_second;
+    let estimated_samples = duration.map_or(0, |duration| {
+        (duration.as_nanos() * u128::from(samples_per_second))
+            .div_ceil(1_000_000_000)
+            .min(MAX_SAMPLES as u128) as usize
+    });
     let mut samples = Vec::new();
+    samples
+        .try_reserve_exact(estimated_samples)
+        .map_err(|_| "内存不足，无法解码音频")?;
     for (index, sample) in decoder.enumerate() {
         if index % 4096 == 0 && !is_current() {
             return Err(DECODE_CANCELLED.into());
@@ -977,6 +983,12 @@ fn decode_pcm(decoder: impl Source, is_current: impl Fn() -> bool) -> Result<Pcm
         }
         if index == MAX_SAMPLES {
             return Err("整曲解码超出 256 MiB 内存上限".into());
+        }
+        if samples.len() == samples.capacity() {
+            let capacity = (samples.capacity() * 2).clamp(4, MAX_SAMPLES);
+            samples
+                .try_reserve_exact(capacity - samples.len())
+                .map_err(|_| "内存不足，无法解码音频")?;
         }
         samples.push(sample);
     }
@@ -1001,6 +1013,21 @@ mod tests {
     use rodio::source::{Function, SignalGenerator};
     use std::cell::Cell;
     use std::path::Path;
+
+    #[test]
+    fn known_duration_pcm_reserves_the_number_of_samples() {
+        let data = vec![0.25; 12_350];
+        let decoder = SamplesBuffer::new(
+            rodio::ChannelCount::new(2).unwrap(),
+            rodio::SampleRate::new(1_000).unwrap(),
+            data.clone(),
+        );
+        let decoded = decode_pcm(decoder, || true).unwrap();
+
+        assert_eq!(decoded.samples, data);
+        assert_eq!(decoded.samples.capacity(), 12_350);
+        assert_eq!(decoded.duration(), Duration::from_millis(6_175));
+    }
 
     fn test_output() -> (OutputSink, rodio::mixer::MixerSource) {
         let (mixer, samples) = rodio::mixer::mixer(
