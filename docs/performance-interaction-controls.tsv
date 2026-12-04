@@ -33,7 +33,7 @@
 字幕	open-vocals / open-accompaniment	打开人声／伴奏	src/view.rs:7180	subtitle_page	触发后观察 open_separated_audio	待执行	
 字幕	reveal-vocals / reveal-accompaniment / reveal-srt / reveal-lrc	在访达显示音轨或字幕	src/view.rs:7244	subtitle_page	触发后观察 reveal_subtitle_delivery	候选 GUI 部分	未分离记录预览仅显示 SRT/LRC；打开访达和有音轨两种状态待跑
 字幕	generate-selected-subtitle	选择曲目…	src/view.rs:7302	subtitle_page	触发后观察 open_song_picker	候选 GUI	真实带筛选的选择曲目弹层，搜索匿名语音并加入待生成
-字幕	import-subtitle-media	导入口播音视频	src/view.rs:7316	subtitle_page	触发后观察 prompt_for_import	待执行	
+字幕	cancel-subtitle-import	导入口播音视频	src/view.rs:7316	subtitle_page	打开导入口播音视频的原生面板，取消返回，列表没有新增条目	待执行	完成导入另有一行记录，取消待验收
 字幕	refresh-subtitles	刷新	src/view.rs:7326	subtitle_page	触发后观察 reload_subtitle_catalog	待执行	
 字幕	subtitle-separation-enabled	人声分离	src/view.rs:7390	subtitle_page	触发后观察 update_settings	候选 GUI	真实关闭人声分离，使用原始音频完成识别
 字幕	confirm-generate-subtitle	生成字幕…	src/view.rs:7408	subtitle_page	触发后观察 process_track_audio	候选 GUI	看到识别第 1/1 段及成功记录
@@ -231,7 +231,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
 系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI 部分	用 Tab 及回车实际验证独立副本的开关 关→开→关；工具仅显示 App 窗口，系统菜单栏图标计数待验证
-系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	播放、切歌、关闭且按钮有反馈	候选 GUI 部分	已有 ASR 和匿名歌词时，执行快捷键，隔离配置记录 HUD 成功打开；工具只能显示主窗口，HUD 控件待操作
+系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	已有 ASR 和匿名歌词时，执行快捷键，隔离配置记录 HUD 成功打开；工具只能显示主窗口，HUD 控件待操作
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	待执行	
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
