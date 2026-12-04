@@ -44,13 +44,13 @@ def make_library(root):
     }, ensure_ascii=False, indent=2) + "\n")
 
 
-def make_config(path, port):
+def make_config(path, port, appearance="dark"):
     path.mkdir(parents=True, exist_ok=False)
     path.joinpath("config.json").write_text(json.dumps({"api": {"port": port, "token": "anonymous-perf"}}))
     path.joinpath("prefs.json").write_text(json.dumps({
-        "menuBarIcon": False, "autostart": False, "autoplayOnStart": False,
+        "minimizeToTray": False, "autostart": False, "autoplayOnStart": False,
     }))
-    path.joinpath("appearance.json").write_text(json.dumps({"theme": "light"}))
+    path.joinpath("appearance.json").write_text(json.dumps(appearance))
 
 
 def main():
@@ -58,9 +58,10 @@ def main():
     parser.add_argument("fixture", type=Path)
     parser.add_argument("config", type=Path)
     parser.add_argument("--port", type=int, default=18737)
+    parser.add_argument("--appearance", choices=("dark", "light", "system"), default="dark")
     args = parser.parse_args()
     make_library(args.fixture)
-    make_config(args.config, args.port)
+    make_config(args.config, args.port, args.appearance)
 
 
 if __name__ == "__main__":
