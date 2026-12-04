@@ -1215,7 +1215,7 @@ impl Workspace {
             .cloned();
 
         tool_panel()
-            .child(tool_header("脚本", subtitle))
+            .child(tool_header("1. 输入脚本", subtitle))
             .child(
                 div()
                     .id("speech-script-area")
@@ -1371,16 +1371,22 @@ impl Workspace {
                     |voice| voice.label().to_owned(),
                 )
         };
+        let voice_summary = if model.needs_sherpa() && !sherpa_runtime_ready {
+            format!("{} · {voice_name} · 未安装推理库", model.label())
+        } else {
+            format!("{} · {voice_name}", model.label())
+        };
         let voice = tool_panel().child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap_3()
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .child(tool_header("音色", voice_name)),
+                        .child(tool_header("2. 选择声音", voice_summary)),
                 )
                 .when(!busy, |row| {
                     row.child(self.tiny_button(
@@ -1403,6 +1409,33 @@ impl Workspace {
                             cx.notify();
                         },
                     ))
+                })
+                .child(self.tiny_button(
+                    if models_open {
+                        "收起模型"
+                    } else {
+                        "切换模型"
+                    },
+                    "toggle-tts-models",
+                    cx,
+                    |this, _, cx| {
+                        let state = &mut this.speech_tools;
+                        state.models_open = !state.models_open;
+                        if state.models_open {
+                            state.scroll.scroll_to_top_of_item(2);
+                        }
+                        cx.notify();
+                    },
+                ))
+                .when(model.needs_sherpa() && !sherpa_runtime_ready, |row| {
+                    row.child(self.tiny_button(
+                        "打开模型设置",
+                        "speech-card-open-settings",
+                        cx,
+                        |this, window, cx| {
+                            this.open_settings_page(SettingsPage::Models, window, cx);
+                        },
+                    ))
                 }),
         );
         let (script, voice_options, models, delivery) = (
@@ -1422,56 +1455,6 @@ impl Workspace {
                     .child(script)
                     .child(voice)
                     .children(voice_options)
-                    .child(
-                        div()
-                            .px_4()
-                            .py_2p5()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(theme_color(LINE))
-                            .bg(theme_color(PANEL))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(self.tiny_button(
-                                        if models_open {
-                                            "收起模型管理"
-                                        } else {
-                                            "模型管理"
-                                        },
-                                        "toggle-tts-models",
-                                        cx,
-                                        |this, _, cx| {
-                                            this.speech_tools.models_open =
-                                                !this.speech_tools.models_open;
-                                            cx.notify();
-                                        },
-                                    ))
-                                    .child(div().text_xs().text_color(theme_color(MUTED)).child(
-                                        if model.needs_sherpa() && !sherpa_runtime_ready {
-                                            format!("{} · 未安装推理库", model.label())
-                                        } else {
-                                            model.label().to_owned()
-                                        },
-                                    )),
-                            )
-                            .when(model.needs_sherpa() && !sherpa_runtime_ready, |row| {
-                                row.child(self.tiny_button(
-                                    "打开模型设置",
-                                    "speech-card-open-settings",
-                                    cx,
-                                    |this, window, cx| {
-                                        this.open_settings_page(SettingsPage::Models, window, cx);
-                                    },
-                                ))
-                            }),
-                    )
                     .children(models),
             )
             .child(delivery)
@@ -1627,6 +1610,12 @@ impl Workspace {
             .bg(theme_color(PANEL))
             .border_t_1()
             .border_color(theme_color(LINE))
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("3. 生成与交付"),
+            )
             .children(
                 progress
                     .as_ref()
