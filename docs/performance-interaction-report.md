@@ -1,10 +1,10 @@
 # TFY BGM GPUI 性能与交互阶段验收
 
-本轮从 `sync/bgm-tauri2@20c0eb27205dbe7493197f5d234577d9101bcc4c` 建立本地分支 `improve/gpui-performance-interaction`。打包源码为 `a1b83c4`。独立工作树为 `/Users/acerola/Dev/Rust/tfy-bgm-gpui-ux-perf`。包位于 [TFY-BGM-UX-Perf-Duplicates.app](../target/ux-perf/TFY-BGM-UX-Perf-Duplicates.app)。
+本轮从 `sync/bgm-tauri2@20c0eb27205dbe7493197f5d234577d9101bcc4c` 建立本地分支 `improve/gpui-performance-interaction`。当前完整签名调试包来自 `565a357`。独立工作树为 `/Users/acerola/Dev/Rust/tfy-bgm-gpui-ux-perf`。包位于 [TFY-BGM-UX-Perf-Serial.app](../target/ux-perf/TFY-BGM-UX-Perf-Serial.app)。
 
 ## 同机对照
 
-基线和性能候选均为签名调试包，使用同一台 Mac、深色外观、静音、同一套 1,802 首匿名 WAV。五对交错运行按 AB／BA 排序，每个 CPU 和 RSS 区间为 3 秒。本表使用交付签名包，包含全部已提交的代码修复。
+基线和性能候选均为签名调试包，使用同一台 Mac、深色外观、静音、同一套 1,802 首匿名 WAV。五对交错运行按 AB／BA 排序，每个 CPU 和 RSS 区间为 3 秒。本表来自此前的分页签名版本 `a1b83c4`。
 
 | 指标 | 基线中位数 | 候选中位数 |
 | --- | ---: | ---: |
@@ -57,6 +57,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 - `ad94b39` 修复锁定后解锁入口消失及歌词样式窗口的悬停样式崩溃。签名候选验证真实锁定、播放设置的解除锁定、歌词和高亮，以及样式控件和重置。旧包崩溃和一次带错探针的包都区分记录。最新有效 GUI 包为 [TFY-BGM-UX-Perf-Hud-Styles.app](../target/ux-perf/TFY-BGM-UX-Perf-Hud-Styles.app)。
 - 候选常规签名包实际操作了菜单栏开关和同配置第二次启动。系统诊断包记录到三轮 0→1→0 且创建时可见，经二进制身份核查属于基线。候选实例数和系统菜单命令待验收。
 - 先前用共享 Cargo 输出目录构建两个帧探针，二进制审计确认标记为候选的包也含基线源码。两个日志 `target/ux-perf/{fb,fc}/gui.log` 仅保留为同一基线的两次真实切页。无有效候选对照或首帧结论。对应普通签名内存候选已核对功能标记与无探针标记，内存配对仍有效。
+
+- 使用各自 Cargo 输出目录的签名基线与候选诊断包，在匿名库按 AB／BA 做五对独立进程启动。由进程内计时起点到首次 GPUI Render 中位数 338.5→329.6 ms，至下一显示回调 402.0→391.7 ms。首轮离散较大。十次 Metal 回调均返回 presentedTime 为 0。在 `target/ux-perf/metal-boot-verified` 保留十次日志、运行顺序和 `startup-frame-summary.json`。需以有有效呈现时间的测量补首帧与可操作时间。
 
 当前 260 行的证据统计如下。
 
