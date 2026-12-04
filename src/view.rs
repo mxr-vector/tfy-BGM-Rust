@@ -358,6 +358,7 @@ pub struct Workspace {
     font_filter: Entity<TextField>,
     _observe_font_filter: Subscription,
     settings_feedback: Option<String>,
+    output_feedback: Option<Result<String, String>>,
     settings_focus: FocusHandle,
     dialog_focus: FocusHandle,
     picker_focus: FocusHandle,
@@ -658,6 +659,7 @@ impl Workspace {
             font_filter,
             _observe_font_filter: observe_font_filter,
             settings_feedback: None,
+            output_feedback: None,
             settings_focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             picker_focus: cx.focus_handle(),
@@ -8801,6 +8803,7 @@ impl Workspace {
             self.fonts = desktop::system_fonts(cx);
         }
         self.settings_feedback = None;
+        self.output_feedback = None;
         self.model_advanced_open = false;
         self.settings_page = Some(page);
         self.queue_open = false;
@@ -8924,6 +8927,7 @@ impl Workspace {
                     this.font_picker_open = false;
                     this.model_advanced_open = false;
                     this.settings_feedback = None;
+                    this.output_feedback = None;
                     this.settings_slider_drag = None;
                     cx.notify();
                 }))
@@ -10989,12 +10993,30 @@ impl Workspace {
             .iter()
             .map(|route| self.output_row(route, cx))
             .collect::<Vec<_>>();
-        let available_rows = available.into_iter().map(|device| {
-            let label = device.label.clone();
-            settings_row(&label, if count == MAX_OUTPUT_ROUTES { "已达到输出上限" } else { "" },
-                self.settings_button(format!("output-add-{}", device.device_id), "添加", false, count < MAX_OUTPUT_ROUTES, cx,
-                    move |this,_,cx| this.change_output(json!({"deviceId": device.device_id, "label": device.label, "enabled": true}), cx)))
-        }).collect::<Vec<_>>();
+        let available_rows = available
+            .into_iter()
+            .map(|device| {
+                let label = device.label.clone();
+                settings_row(
+                    &label,
+                    if count == MAX_OUTPUT_ROUTES { "已达到输出上限" } else { "" },
+                    self.settings_button(
+                        format!("output-add-{}", device.device_id),
+                        "添加",
+                        false,
+                        count < MAX_OUTPUT_ROUTES,
+                        cx,
+                        move |this, _, cx| {
+                            this.change_output(
+                                json!({"deviceId": device.device_id, "label": device.label, "enabled": true}),
+                                Some(format!("已添加「{}」", device.label)),
+                                cx,
+                            )
+                        },
+                    ),
+                )
+            })
+            .collect::<Vec<_>>();
         let crossfade = self.settings_slider(
             "crossfade",
             settings.crossfade_seconds,
@@ -11123,6 +11145,17 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("可添加设备 · {available_count}")),
             )
+            .children(self.output_feedback.as_ref().map(|feedback| {
+                let (message, color) = match feedback {
+                    Ok(message) => (message, MUTED),
+                    Err(message) => (message, WARNING),
+                };
+                div()
+                    .py_1()
+                    .text_sm()
+                    .text_color(theme_color(color))
+                    .child(message.clone())
+            }))
             .when(available_count == 0, |panel| {
                 panel.child(
                     div()
@@ -11136,11 +11169,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn change_output(&mut self, payload: Value, cx: &mut Context<Self>) {
+    fn change_output(&mut self, payload: Value, success: Option<String>, cx: &mut Context<Self>) {
         self.settings_feedback = None;
-        if let Err((_, error)) = self.apply_api("outputs.set", &payload) {
-            self.settings_feedback = Some(error);
-        }
+        self.output_feedback = match self.apply_api("outputs.set", &payload) {
+            Ok(_) => success.map(Ok),
+            Err((_, error)) => Some(Err(error)),
+        };
         cx.notify();
     }
 
@@ -11172,6 +11206,7 @@ impl Workspace {
         let mute_id = key.clone();
         let enable_id = key.clone();
         let remove_id = key.clone();
+        let removed = format!("已移除「{name}」");
         let muted = route.muted;
         let enabled = route.enabled;
         div()
@@ -11230,6 +11265,7 @@ impl Workspace {
                                 move |this, _, cx| {
                                     this.change_output(
                                         json!({"deviceId":mute_id,"muted":!muted}),
+                                        None,
                                         cx,
                                     )
                                 },
@@ -11246,6 +11282,7 @@ impl Workspace {
                                 move |this, _, cx| {
                                     this.change_output(
                                         json!({"deviceId":enable_id,"enabled":!enabled}),
+                                        None,
                                         cx,
                                     )
                                 },
@@ -11263,7 +11300,11 @@ impl Workspace {
                                     move |this, _, cx| {
                                         let mut routes = this.library.prefs.output_routes.clone();
                                         routes.retain(|route| route.device_id != remove_id);
-                                        this.change_output(json!({"routes":routes}), cx);
+                                        this.change_output(
+                                            json!({"routes": routes}),
+                                            Some(removed.clone()),
+                                            cx,
+                                        );
                                     },
                                 ))
                             }),
@@ -11290,7 +11331,11 @@ impl Workspace {
                         cx,
                         |value| format!("{:.0}%", value * 100.),
                         move |this, value, cx| {
-                            this.change_output(json!({"deviceId":volume_id,"volume":value}), cx)
+                            this.change_output(
+                                json!({"deviceId":volume_id,"volume":value}),
+                                None,
+                                cx,
+                            )
                         },
                     )),
             )
