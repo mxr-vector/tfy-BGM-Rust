@@ -67,21 +67,21 @@
 设置	asr-scan	重新扫描	src/view.rs:10496	model_advanced_card	触发后观察 scan_asr_models	待执行	
 设置	asr-transcribe	选择 WAV…	src/view.rs:10552	model_advanced_card	触发后观察 choose_asr_wav	待执行	
 设置	asr-clear-text	清空结果	src/view.rs:10583	model_advanced_card	触发后观察 可见状态、选值或目标页	待执行	
-设置	appearance		src/view.rs:10653	general_settings	触发后观察 可见状态、选值或目标页	待执行	
+设置	appearance		src/view.rs:10653	general_settings	触发后观察 可见状态、选值或目标页	候选 GUI 部分	实际切到深色和浅色，截图检查两套；跟随系统分支未执行
 设置	closing		src/view.rs:10668	general_settings	触发后观察 set_close_action	待执行	
 设置	settings-open-folders	管理文件夹…	src/view.rs:10688	general_settings	触发后观察 open_folders_modal	待执行	
 设置	choose-font	font_button	src/view.rs:10709	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	autostart		src/view.rs:10741	general_settings	触发后观察 可见状态、选值或目标页	待执行	
-设置	tray		src/view.rs:10767	general_settings	触发后观察 set_tray_settings	待执行	
+设置	tray		src/view.rs:10767	general_settings	触发后观察 set_tray_settings	候选 GUI	真实签名 App 连续开关五次，最后一个开关处于开启，隔离偏好以 JSON 核对
 设置	reveal-config	应用配置	src/view.rs:10793	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	reveal-categories	分类配置	src/view.rs:10797	general_settings	触发后观察 可见状态、选值或目标页	待执行	
-设置	output-add-{}	添加	src/view.rs:10973	playback_settings	触发后观察 change_output	待执行	
+设置	output-add-{}	添加	src/view.rs:10973	playback_settings	触发后观察 change_output	候选 GUI	已核实 BlackHole 2ch 由 1 项添加至 2 项，列表显示设备名和成功反馈
 设置	crossfade		src/view.rs:10976	playback_settings	触发后观察 可见状态、选值或目标页	待执行	
-设置	desktop-lyrics-style	样式	src/view.rs:11033	playback_settings	触发后观察 toggle_lyrics_settings	待执行	
+设置	desktop-lyrics-style	样式	src/view.rs:11033	playback_settings	触发后观察 toggle_lyrics_settings	候选 GUI	从签名候选真实播放设置打开样式窗口，字体／字号／颜色／提前量／不透明度／宽高变化，实际点击重置还原
 设置	refresh-devices	刷新设备	src/view.rs:11077	playback_settings	触发后观察 apply_api	待执行	
 设置	output-mute-{key}	取消静音 / 静音	src/view.rs:11201	output_row	触发后观察 change_output	待执行	
 设置	output-enabled-{key}	停用 / 启用	src/view.rs:11215	output_row	触发后观察 change_output	待执行	
-设置	output-remove-{key}	移除	src/view.rs:11232	output_row	触发后观察 change_output	待执行	
+设置	output-remove-{key}	移除	src/view.rs:11232	output_row	触发后观察 change_output	候选 GUI	已核实从 2 项移除 BlackHole 2ch 后回到 1 项，原位成功提示
 设置	output-volume-{key}		src/view.rs:11262	output_row	触发后观察 change_output	待执行	
 设置	api-cors		src/view.rs:11473	integration_settings	触发后观察 apply_api_config	待执行	
 设置	api-save-token	保存令牌	src/view.rs:11524	integration_settings	触发后观察 apply_api_config	待执行	
@@ -109,7 +109,7 @@
 弹层	dialog-cancel	关闭 / 取消	src/view.rs:13384	dialog_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	待执行	
 弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	待执行	
-弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	待执行	
+弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目；替换曲目的分支待执行
 设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	wall-custom	custom_name	src/view.rs:14350	wallpaper_settings	触发后观察 choose_custom_wallpaper	待执行	
 设置	wall-reset-default	恢复默认	src/view.rs:14362	wallpaper_settings	触发后观察 可见状态、选值或目标页	待执行	
