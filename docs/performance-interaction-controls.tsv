@@ -10,7 +10,7 @@
 曲库与导航	scenes-prev	上一组分类	src/view.rs:4697	main_column	触发后观察 可见状态、选值或目标页	待执行	
 曲库与导航	scenes-next	下一组分类	src/view.rs:4712	main_column	触发后观察 可见状态、选值或目标页	待执行	
 曲库与导航	tool-category	新增分类	src/view.rs:4729	main_column	触发后观察 open_category_dialog	待执行	
-曲库与导航	tool-sort	按曲名 A–Z / 默认推荐	src/view.rs:4774	main_column	触发后观察 可见状态、选值或目标页	待执行	
+曲库与导航	tool-sort	按曲名 A–Z / 默认推荐	src/view.rs:4774	main_column	触发后观察 可见状态、选值或目标页	自动化部分	recommended_order_survives_rescan_and_only_applies_in_default_sort 与 title_sort_uses_chinese_collation_and_stable_keys；排序按钮入口待 GUI
 曲库与导航	select-songs	退出多选 / 多选	src/view.rs:4798	main_column	触发后观察 可见状态、选值或目标页	待执行	
 曲库与导航	batch-select-visible	选中当前列表	src/view.rs:5089	batch_bar	触发后观察 可见状态、选值或目标页	待执行	
 曲库与导航	batch-move	移动	src/view.rs:5100	batch_bar	触发后观察 default_import_target / selected_keys	待执行	
@@ -24,13 +24,13 @@
 字幕	add-subtitle-segment	添加分段	src/view.rs:6611	segment_editor_page	触发后观察 add_segment	待执行	
 字幕	remove-subtitle-segment	删除此段	src/view.rs:6619	segment_editor_page	触发后观察 remove_segment	待执行	
 字幕	save-subtitle-segments	保存分段	src/view.rs:6628	segment_editor_page	触发后观察 save_subtitle_segments	候选 GUI	无效时拒绝保存，修正并保存后预览显示新文本
-字幕	select-pending-subtitle-{pending_id}	选择	src/view.rs:7031	subtitle_page	触发后观察 open_subtitle_generation	待执行	
+字幕	select-pending-subtitle-{pending_id}	选择	src/view.rs:7031	subtitle_page	触发后观察 open_subtitle_generation	自动化部分	subtitle_selection_keeps_pending_tracks_unique_and_reuses_saved_records；特定行的选择按钮待 GUI
 字幕	remove-pending-subtitle-{pending_id}	移除	src/view.rs:7039	subtitle_page	触发后观察 可见状态、选值或目标页	待执行	
 字幕	preview-subtitle-{}	预览	src/view.rs:7098	subtitle_page	触发后观察 preview_subtitle_record	候选 GUI	用键盘触发真实预览，显示 1 段及 SRT/LRC
 字幕	edit-subtitle-segments-{}	分段编辑	src/view.rs:7110	subtitle_page	触发后观察 open_segment_editor	候选 GUI	打开编辑器显示开始、结束、文本
-字幕	export-subtitle-{}	导出	src/view.rs:7122	subtitle_page	触发后观察 export_subtitle_record	待执行	
-字幕	delete-subtitle-{}	删除	src/view.rs:7130	subtitle_page	触发后观察 remove_subtitle_record	待执行	
-字幕	open-vocals / open-accompaniment	打开人声／伴奏	src/view.rs:7180	subtitle_page	触发后观察 open_separated_audio	待执行	
+字幕	export-subtitle-{}	导出	src/view.rs:7122	subtitle_page	触发后观察 export_subtitle_record	自动化部分	real_subtitle_routes_filter_edit_export_and_delete_persisted_records 验证实际回环导出；原生保存按钮待 GUI
+字幕	delete-subtitle-{}	删除	src/view.rs:7130	subtitle_page	触发后观察 remove_subtitle_record	自动化部分	real_subtitle_routes_filter_edit_export_and_delete_persisted_records 验证删除隔离记录；原生确认与结果待 GUI
+字幕	open-vocals / open-accompaniment	打开人声／伴奏	src/view.rs:7180	subtitle_page	触发后观察 open_separated_audio	自动化部分	separated_audio_uses_verified_local_artifacts_and_rejects_incomplete_files；各原生音轨打开待 GUI
 字幕	reveal-vocals / reveal-accompaniment / reveal-srt / reveal-lrc	在访达显示音轨或字幕	src/view.rs:7244	subtitle_page	触发后观察 reveal_subtitle_delivery	候选 GUI 部分	未分离记录预览仅显示 SRT/LRC；打开访达和有音轨两种状态待跑
 字幕	generate-selected-subtitle	选择曲目…	src/view.rs:7302	subtitle_page	触发后观察 open_song_picker	候选 GUI	真实带筛选的选择曲目弹层，搜索匿名语音并加入待生成
 字幕	cancel-subtitle-import	导入口播音视频	src/view.rs:7316	subtitle_page	打开导入口播音视频的原生面板，取消返回，列表没有新增条目	待执行	完成导入另有一行记录，取消待验收
@@ -84,8 +84,8 @@
 设置	output-remove-{key}	移除	src/view.rs:11232	output_row	触发后观察 change_output	候选 GUI	已核实从 2 项移除 BlackHole 2ch 后回到 1 项，原位成功提示
 设置	output-volume-{key}		src/view.rs:11262	output_row	触发后观察 change_output	待执行	
 设置	api-cors		src/view.rs:11473	integration_settings	触发后观察 apply_api_config	待执行	
-设置	api-save-token	保存令牌	src/view.rs:11524	integration_settings	触发后观察 apply_api_config	待执行	
-设置	api-clear-token	清除令牌	src/view.rs:11551	integration_settings	触发后观察 apply_api_config	待执行	
+设置	api-save-token	保存令牌	src/view.rs:11524	integration_settings	触发后观察 apply_api_config	自动化部分	real_loopback_http_and_sse_replay_and_revoke_idle_subscribers 覆盖换令牌后访问；保存控件待 GUI
+设置	api-clear-token	清除令牌	src/view.rs:11551	integration_settings	触发后观察 apply_api_config	自动化部分	real_loopback_http_and_sse_replay_and_revoke_idle_subscribers 覆盖撤销已连接监听；清除控件及恢复待 GUI
 设置	api-copy-url	复制地址	src/view.rs:11582	integration_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	api-save-origins	保存来源	src/view.rs:11650	integration_settings	触发后观察 read_cors_origins / apply_api_config	待执行	
 设置	api-reference	收起接口列表 / 查看接口列表	src/view.rs:11671	integration_settings	触发后观察 可见状态、选值或目标页	待执行	
@@ -104,14 +104,14 @@
 弹层	menu-delete-stems	删除分离产物	src/view.rs:12732	action_menu_layer	触发后观察 remove_separated_audio	待执行	
 弹层	menu-trash	移到曲库回收站	src/view.rs:12754	action_menu_layer	触发后观察 trash_key	待执行	
 弹层	pick-{id}	name	src/view.rs:13057	dialog_layer	触发后观察 select_dialog_category	待执行	
-弹层	loop-enabled		src/view.rs:13270	dialog_layer	触发后观察 可见状态、选值或目标页	待执行	
+弹层	loop-enabled		src/view.rs:13270	dialog_layer	触发后观察 可见状态、选值或目标页	自动化部分	three_second_loop_keeps_stereo_alignment_for_two_minutes 验证有声部循环；界面开关和落盘待 GUI
 弹层	loop-clear	清除循环点标记	src/view.rs:13282	dialog_layer	触发后观察 show_toast / refresh_loop_region	待执行	
 弹层	dialog-cancel	关闭 / 取消	src/view.rs:13384	dialog_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	待执行	
 弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目；替换曲目的分支待执行
 设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	待执行	
-设置	wall-custom	custom_name	src/view.rs:14350	wallpaper_settings	触发后观察 choose_custom_wallpaper	待执行	
+设置	wall-custom	custom_name	src/view.rs:14350	wallpaper_settings	触发后观察 choose_custom_wallpaper	自动化部分	wallpaper_preserves_custom_video_path_and_display_preferences_after_reopening 与 oversized_local_wallpaper_fits_the_display_bitmap_budget；文件面板待 GUI
 设置	wall-reset-default	恢复默认	src/view.rs:14362	wallpaper_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	wall-fit		src/view.rs:14453	wallpaper_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	wall-blur-less	−	src/view.rs:14474	wallpaper_settings	触发后观察 adjust_wallpaper_blur	待执行	
@@ -153,7 +153,7 @@ playlist_tools	read-playlists	读取歌单	src/view/playlist_tools.rs:328	playli
 playlist_tools	preview-playlist-{index}	收起 / 预览	src/view/playlist_tools.rs:439	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	prior-playlist-page	上一页	src/view/playlist_tools.rs:523	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	next-playlist-page	下一页	src/view/playlist_tools.rs:539	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:567	playlist_page	触发后观察 save_playlist_text	待执行	
+playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:567	playlist_page	触发后观察 save_playlist_text	自动化部分	exports_partial_sources_in_order_and_preserves_repeated_tracks 覆盖真实格式化结果；原生保存控件待 GUI
 playlist_tools	copy-playlists	复制曲目清单	src/view/playlist_tools.rs:575	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	candidate.key()	&label	src/view/speech_tools.rs:893	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	speech-models-cancel-sherpa	取消安装	src/view/speech_tools.rs:993	speech_models_panel	触发后观察 cancel_sherpa_runtime_install	待执行	
