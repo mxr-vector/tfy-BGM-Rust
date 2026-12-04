@@ -192,6 +192,7 @@ pub struct Library {
     root_offline: bool,
     meta_cache: Arc<MetaCache>,
     scan_revision: u64,
+    visible_revision: u64,
     recommended_order: HashMap<String, usize>,
     extra_prefs: Map<String, Value>,
     preference_write: Option<PreferenceWrite>,
@@ -314,6 +315,7 @@ impl Library {
             root_offline: scanned.all_offline,
             meta_cache,
             scan_revision: 0,
+            visible_revision: 0,
             recommended_order: HashMap::new(),
             extra_prefs,
             preference_write: None,
@@ -511,6 +513,10 @@ impl Library {
         self.snapshot.song(key)
     }
 
+    pub fn visible_revision(&self) -> u64 {
+        self.visible_revision
+    }
+
     pub fn visible(&self, filter: &LibraryFilter, query: &str) -> Vec<Song> {
         let favorites: HashSet<&str> = self.prefs.favorites.iter().map(String::as_str).collect();
         let mut songs = filter_songs(
@@ -550,6 +556,7 @@ impl Library {
             .enumerate()
             .map(|(index, song)| (song.key, index))
             .collect();
+        self.visible_revision = self.visible_revision.wrapping_add(1);
     }
 
     pub fn rescan(&mut self) -> Vec<String> {
@@ -600,6 +607,7 @@ impl Library {
             .scanned_at_ms
             .max(self.snapshot.scanned_at_ms);
         self.snapshot = scanned.snapshot;
+        self.visible_revision = self.visible_revision.wrapping_add(1);
         self.snapshot.warnings.clone()
     }
 
@@ -662,6 +670,7 @@ impl Library {
             &now_online,
         );
         self.snapshot = next.snapshot;
+        self.visible_revision = self.visible_revision.wrapping_add(1);
         self.folder_statuses = next.statuses;
         self.song_folders = next.song_folders;
         self.root = primary_root(&self.folders, &self.folder_statuses);
@@ -831,15 +840,16 @@ impl Library {
     }
 
     pub fn toggle_favorite(&mut self, key: &str) -> Result<bool, String> {
-        if let Some(index) = self.prefs.favorites.iter().position(|item| item == key) {
+        let added = if let Some(index) = self.prefs.favorites.iter().position(|item| item == key) {
             self.prefs.favorites.remove(index);
-            self.persist_prefs()?;
-            Ok(false)
+            false
         } else {
             self.prefs.favorites.push(key.to_owned());
-            self.persist_prefs()?;
-            Ok(true)
-        }
+            true
+        };
+        self.visible_revision = self.visible_revision.wrapping_add(1);
+        self.persist_prefs()?;
+        Ok(added)
     }
 
     pub fn set_volume(&mut self, volume: f32) -> Result<(), String> {
@@ -935,7 +945,10 @@ impl Library {
     }
 
     pub fn set_sort(&mut self, sort: SortBy) -> Result<(), String> {
-        self.prefs.sort_by = sort;
+        if self.prefs.sort_by != sort {
+            self.prefs.sort_by = sort;
+            self.visible_revision = self.visible_revision.wrapping_add(1);
+        }
         self.persist_prefs()
     }
 
@@ -3909,6 +3922,51 @@ mod tests {
                 to: "gufeng/track0".into()
             }]
         );
+    }
+
+    #[test]
+    fn visible_revision_changes_for_preferences_reorder_and_applied_scan() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let category = root.join("epic");
+        fs::create_dir_all(&category).unwrap();
+        fs::write(category.join("one.wav"), []).unwrap();
+        fs::write(category.join("two.wav"), []).unwrap();
+        let mut library = Library::open_in(temp.path().join("config"), |_| {
+            (root, LibrarySource::Custom, Vec::new())
+        });
+
+        let initial = library.visible_revision();
+        library.reorder_song("epic/one", "epic/two");
+        let reordered = library.visible_revision();
+        assert_ne!(reordered, initial);
+        assert_eq!(library.visible(&LibraryFilter::All, "")[0].key, "epic/two");
+
+        library.toggle_favorite("epic/one").unwrap();
+        let favorited = library.visible_revision();
+        assert_ne!(favorited, reordered);
+        assert_eq!(
+            library.visible(&LibraryFilter::Favorites, "")[0].key,
+            "epic/one"
+        );
+
+        library.set_sort(SortBy::Name).unwrap();
+        let sorted = library.visible_revision();
+        assert_ne!(sorted, favorited);
+        assert_eq!(library.visible(&LibraryFilter::All, "")[0].key, "epic/one");
+
+        fs::write(category.join("new.wav"), []).unwrap();
+        let (revision, snapshot) = library.watch_scan().run().unwrap();
+        assert_eq!(library.visible_revision(), sorted);
+        library.apply_watch_scan(revision, snapshot).unwrap();
+        let applied = library.visible_revision();
+        assert_ne!(applied, sorted);
+        assert_eq!(
+            library.visible(&LibraryFilter::All, "new")[0].key,
+            "epic/new"
+        );
+        library.rescan();
+        assert_ne!(library.visible_revision(), applied);
     }
 
     #[test]

@@ -459,6 +459,7 @@ pub struct Workspace {
     watch_scanning: bool,
     last_fallback: Instant,
     visible: Vec<Song>,
+    visible_stamp: Option<(u64, LibraryFilter, String)>,
 }
 
 impl Workspace {
@@ -749,6 +750,7 @@ impl Workspace {
             watch_scanning: false,
             last_fallback: Instant::now(),
             visible: Vec::new(),
+            visible_stamp: None,
         };
         let now = Self::local_now();
         workspace.scheduler_now = Some(now);
@@ -4037,7 +4039,17 @@ impl Workspace {
         let topbar = self.topbar(window, cx);
         let main = match self.view {
             AppView::Library => {
-                self.visible = self.library.visible(&self.filter, &self.query);
+                let revision = self.library.visible_revision();
+                if !self
+                    .visible_stamp
+                    .as_ref()
+                    .is_some_and(|(cached, filter, query)| {
+                        *cached == revision && filter == &self.filter && query == &self.query
+                    })
+                {
+                    self.visible = self.library.visible(&self.filter, &self.query);
+                    self.visible_stamp = Some((revision, self.filter.clone(), self.query.clone()));
+                }
                 self.main_column(viewport.height < px(750.), f32::from(viewport.width), cx)
                     .into_any_element()
             }
