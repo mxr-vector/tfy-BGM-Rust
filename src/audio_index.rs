@@ -8,8 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::SystemTime;
 
+use bgm_core::{audio_embedding, chroma};
 use rodio::{Decoder, buffer::SamplesBuffer, source::UniformSourceIterator};
 use serde::{Deserialize, Serialize};
+
+mod embedding;
+
+pub(crate) const EMBEDDING_DIR_NAME: &str = "sound-embedding";
 
 const VERSION: u8 = 2;
 const RATE: u32 = 11_025;
@@ -101,15 +106,17 @@ impl FileVersion {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Item {
     file: FileId,
     version: FileVersion,
     frames: Vec<u32>,
     error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    features: Option<embedding::Features>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Index {
     version: u8,
     pub root: PathBuf,
@@ -256,16 +263,203 @@ impl Index {
         duplicates
     }
 
+    pub fn embedded(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| {
+                item.features
+                    .as_ref()
+                    .is_some_and(embedding::Features::current)
+            })
+            .count()
+    }
+
+    pub fn complete_embeddings(&mut self, progress: &Progress) -> Result<usize, String> {
+        let analyzer = embedding::Analyzer::discover()?;
+        embedding::ensure_running(&progress.cancelled)?;
+        analyzer.prepare()?;
+        let files: Vec<_> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                item.error.is_none()
+                    && !item
+                        .features
+                        .as_ref()
+                        .is_some_and(embedding::Features::current)
+            })
+            .filter_map(|(position, item)| self.file_path(&item.file).map(|path| (position, path)))
+            .collect();
+        progress.total.store(files.len(), Ordering::Relaxed);
+        let mut completed = 0;
+        let mut first_error = None;
+        for (done, (position, path)) in files.iter().enumerate() {
+            embedding::ensure_running(&progress.cancelled)?;
+            let item = &mut self.items[*position];
+            if FileVersion::read(path) == Some(item.version) {
+                match analyzer.track(path, &progress.cancelled) {
+                    Ok(features) if FileVersion::read(path) == Some(item.version) => {
+                        item.features = Some(features);
+                        completed += 1;
+                    }
+                    Ok(_) => {}
+                    Err(error) if first_error.is_none() => {
+                        first_error = Some(format!("{}：{error}", item.file.name));
+                    }
+                    Err(_) => {}
+                }
+            }
+            progress.complete.store(done + 1, Ordering::Relaxed);
+        }
+        embedding::ensure_running(&progress.cancelled)?;
+        if completed == 0
+            && let Some(error) = first_error
+        {
+            return Err(error);
+        }
+        Ok(completed)
+    }
+
     pub fn search(
         &self,
         query: Query,
         limit: usize,
         cancelled: &AtomicBool,
+    ) -> Result<SearchResult, String> {
+        self.search_with(query, limit, cancelled, |query, cancelled| {
+            embedding::Analyzer::discover().and_then(|analyzer| analyzer.query(query, cancelled))
+        })
+    }
+
+    fn search_with(
+        &self,
+        query: Query,
+        limit: usize,
+        cancelled: &AtomicBool,
+        analyze_query: impl FnOnce(&Query, &AtomicBool) -> Result<embedding::Features, String>,
+    ) -> Result<SearchResult, String> {
+        let limit = limit.clamp(1, 50);
+        let query_path = match &query {
+            Query::File(path) => fs::canonicalize(path).ok(),
+            Query::Recording { .. } => None,
+        };
+        let own_file = |file: &FileId| {
+            query_path.as_ref().is_some_and(|query_path| {
+                self.file_path(file)
+                    .and_then(|path| path.canonicalize().ok())
+                    .as_ref()
+                    == Some(query_path)
+            })
+        };
+        let exact = self.search_recording(&query, limit, &own_file, cancelled);
+        if self.embedded() == 0 || exact.as_ref().is_ok_and(|hits| hits.len() == limit) {
+            return exact.map(|hits| SearchResult {
+                hits,
+                warning: None,
+            });
+        }
+        match analyze_query(&query, cancelled) {
+            Ok(features) => {
+                let mut hits = exact.unwrap_or_default();
+                let seen: HashSet<_> = hits.iter().map(|hit| hit.file.clone()).collect();
+                let similar = self.search_versions(
+                    &features,
+                    |file| own_file(file) || seen.contains(file),
+                    limit,
+                    cancelled,
+                )?;
+                hits.extend(similar.into_iter().take(limit - hits.len()));
+                Ok(SearchResult {
+                    hits,
+                    warning: None,
+                })
+            }
+            Err(error) => {
+                embedding::ensure_running(cancelled)?;
+                exact.map(|hits| SearchResult {
+                    hits,
+                    warning: Some(format!("跨版本识别暂不可用：{error}")),
+                })
+            }
+        }
+    }
+
+    fn search_versions(
+        &self,
+        query: &embedding::Features,
+        exclude: impl Fn(&FileId) -> bool,
+        limit: usize,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<Hit>, String> {
+        let mut candidates = Vec::new();
+        for item in &self.items {
+            embedding::ensure_running(cancelled)?;
+            let Some(features) = item.features.as_ref().filter(|features| features.current())
+            else {
+                continue;
+            };
+            if exclude(&item.file) {
+                continue;
+            }
+            let best = features
+                .windows
+                .iter()
+                .map(|(offset, vector)| {
+                    let score = query
+                        .windows
+                        .iter()
+                        .map(|(_, audio)| audio_embedding::cosine(audio, vector))
+                        .max_by(f32::total_cmp)
+                        .unwrap_or(0.);
+                    (score, *offset)
+                })
+                .max_by(|left, right| left.0.total_cmp(&right.0));
+            if let Some((score, offset)) = best
+                && score >= 0.5
+            {
+                candidates.push((item, features, score, offset));
+            }
+        }
+        candidates.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.file.cmp(&b.0.file)));
+        candidates.truncate(24.max(limit));
+        let rerank = !query.chroma.is_empty()
+            && candidates
+                .iter()
+                .any(|(_, features, _, _)| !features.chroma.is_empty());
+        let mut hits = Vec::new();
+        for (item, features, cosine, offset) in candidates {
+            embedding::ensure_running(cancelled)?;
+            let (score, offset_seconds) = match chroma::match_best(&query.chroma, &features.chroma)
+            {
+                Some((found, _)) => (found.score, found.offset_seconds()),
+                None if !rerank => (cosine, f64::from(offset) / 1000.),
+                None => continue,
+            };
+            if score >= 0.15 {
+                hits.push(Hit {
+                    file: item.file.clone(),
+                    score: (score.clamp(0., 1.) * 100.).round() as u8,
+                    offset_seconds,
+                    similar_version: true,
+                });
+            }
+        }
+        hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.file.cmp(&b.file)));
+        Ok(hits)
+    }
+
+    fn search_recording(
+        &self,
+        query: &Query,
+        limit: usize,
+        exclude: impl Fn(&FileId) -> bool,
+        cancelled: &AtomicBool,
     ) -> Result<Vec<Hit>, String> {
         let frames = match query {
-            Query::File(path) => file_fingerprint(&path, QUERY_FRAMES, cancelled)?,
+            Query::File(path) => file_fingerprint(path, QUERY_FRAMES, cancelled)?,
             Query::Recording { rate, mono } => {
-                let source = SamplesBuffer::new(NonZeroU16::MIN, rate, mono);
+                let source = SamplesBuffer::new(NonZeroU16::MIN, *rate, mono.clone());
                 fingerprint(
                     UniformSourceIterator::new(source, NonZeroU16::MIN, sample_rate()),
                     QUERY_FRAMES,
@@ -281,11 +475,14 @@ impl Index {
             if cancelled.load(Ordering::Relaxed) {
                 return Err("已取消音频搜索".into());
             }
-            if let Some((score, offset_seconds)) = similarity(&frames, &item.frames) {
+            if !exclude(&item.file)
+                && let Some((score, offset_seconds)) = similarity(&frames, &item.frames)
+            {
                 hits.push(Hit {
                     file: item.file.clone(),
                     score,
                     offset_seconds,
+                    similar_version: false,
                 });
             }
         }
@@ -321,6 +518,16 @@ pub struct Hit {
     pub file: FileId,
     pub score: u8,
     pub offset_seconds: f64,
+    pub similar_version: bool,
+}
+
+pub struct SearchResult {
+    pub hits: Vec<Hit>,
+    pub warning: Option<String>,
+}
+
+pub fn embedding_availability() -> Result<(), String> {
+    embedding::Analyzer::discover().map(drop)
 }
 
 pub enum Query {
@@ -500,12 +707,14 @@ pub fn refresh_many(
                         version,
                         frames,
                         error: None,
+                        features: None,
                     },
                     Err(error) => Item {
                         file,
                         version,
                         frames: Vec::new(),
                         error: Some(error),
+                        features: None,
                     },
                 }
             }
@@ -790,6 +999,106 @@ mod tests {
         assert!(matched.0 >= 82);
         assert!((matched.1 - 4.0).abs() < 0.6, "offset={}", matched.1);
         assert!(similarity(&query, &analyze(different)).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the bundled CLAP model and a compatible sherpa ONNX Runtime"]
+    fn recognizes_a_transposed_fixture_with_real_clap_and_keeps_old_fingerprints() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let dir = root.join("epic");
+        fs::create_dir_all(&dir).unwrap();
+        let notes = [60_i32, 64, 67, 65, 72, 69, 62, 67, 71, 65, 64, 60];
+        let arrange = |shift: i32, overtone: f32| -> Vec<f32> {
+            (0..notes.len() * RATE as usize)
+                .map(|frame| {
+                    let time = (frame % RATE as usize) as f32 / RATE as f32;
+                    let pitch = notes[frame / RATE as usize] + shift;
+                    let frequency = 440. * 2_f32.powf((pitch - 69) as f32 / 12.);
+                    let phase = std::f32::consts::TAU * frequency * time;
+                    let envelope = (time * 40.).min(1.) * ((1. - time) * 20.).min(1.);
+                    (phase.sin() * 0.28 + (phase * 2.).sin() * overtone) * envelope
+                })
+                .collect()
+        };
+        let m = crate::library::tts::write_wave;
+        let reference = dir.join("fixture-original.wav");
+        let exact = temp.path().join("exact.wav");
+        let version = temp.path().join("different-key.wav");
+        let original = arrange(0, 0.12);
+        m(&reference, RATE, &original, false).unwrap();
+        m(&exact, RATE, &original, false).unwrap();
+        m(&version, RATE, &arrange(5, 0.2), false).unwrap();
+        let groups = ["epic".into()];
+        let progress = Progress::default();
+        let mut index = refresh(root.clone(), &groups, None, false, &progress)
+            .unwrap()
+            .unwrap();
+        let cache = temp.path().join("index.json");
+        index.save(&cache).unwrap();
+        assert!(!fs::read_to_string(&cache).unwrap().contains("\"features\""));
+        assert_eq!(Index::load(&cache, &root).unwrap().embedded(), 0);
+        let abort = Progress::default();
+        abort.cancelled.store(true, Ordering::Relaxed);
+        assert!(index.complete_embeddings(&abort).is_err());
+        assert_eq!(index.embedded(), 0);
+        assert_eq!(index.complete_embeddings(&progress).unwrap(), 1);
+        index.save(&cache).unwrap();
+        let index = Index::load(&cache, &root).unwrap();
+        assert_eq!(index.embedded(), 1);
+        let fallback = index
+            .search_with(
+                Query::File(exact.clone()),
+                10,
+                &progress.cancelled,
+                |_, _| Err("测试运行库缺失".into()),
+            )
+            .unwrap();
+        assert_eq!(fallback.hits[0].score, 100);
+        assert!(!fallback.hits[0].similar_version);
+        assert!(fallback.warning.unwrap().contains("测试运行库缺失"));
+        let exact = index
+            .search(Query::File(exact), 10, &progress.cancelled)
+            .unwrap();
+        assert_eq!(exact.hits.len(), 1);
+        assert!(!exact.hits[0].similar_version);
+        assert_eq!(exact.hits[0].score, 100);
+        let recording = index
+            .search(
+                Query::Recording {
+                    rate: sample_rate(),
+                    mono: original,
+                },
+                10,
+                &progress.cancelled,
+            )
+            .unwrap();
+        assert!(recording.hits[0].score >= 82);
+        assert!(!recording.hits[0].similar_version);
+
+        let version = index
+            .search(Query::File(version), 10, &progress.cancelled)
+            .unwrap();
+        assert_eq!(version.hits.len(), 1, "{:?}", version.warning);
+        assert!(version.hits[0].similar_version);
+        assert_eq!(version.hits[0].file.name, "fixture-original.wav");
+        assert!(
+            version.hits[0].score >= 60,
+            "score={}",
+            version.hits[0].score
+        );
+        assert!(
+            index
+                .search(Query::File(reference.clone()), 10, &progress.cancelled)
+                .unwrap()
+                .hits
+                .is_empty()
+        );
+        m(&reference, RATE, &arrange(-3, 0.05), false).unwrap();
+        let updated = refresh(root, &groups, Some(&index), false, &Progress::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.embedded(), 0);
     }
 
     #[test]

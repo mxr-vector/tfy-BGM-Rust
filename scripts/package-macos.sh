@@ -67,6 +67,14 @@ if [[ -d "$repo/models/voices" ]]; then
         install -m 644 "$voice" "$resources/voices/${voice##*/}"
     done
 fi
+embedding="$repo/models/sound-embedding/clap-htsat-unfused"
+if [[ -d "$embedding" ]]; then
+    destination="$resources/models/sound-embedding/clap-htsat-unfused"
+    mkdir -p "$destination"
+    for asset in audio_model_quantized.onnx config.json preprocessor_config.json NOTICE.txt; do
+        install -m 644 "$embedding/$asset" "$destination/$asset"
+    done
+fi
 models="${TFY_SEPARATION_MODELS_DIR:-$repo/models}"
 for model in UVR-MDX-NET-Inst_HQ_3.onnx UVR-MDX-NET-Voc_FT.onnx sherpa-onnx-spleeter-2stems-int8.tar.bz2; do
     if [[ -s "$models/$model" ]]; then

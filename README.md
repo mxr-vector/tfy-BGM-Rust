@@ -15,7 +15,7 @@
 - **功能跟随主线**：主线新增/调整的功能，本分支需要对齐实现，保持一致的用户可见行为。
 - **实现语言不同**：主线是 Rust + Tauri 2 + 原生 HTML/CSS；本分支是纯 Rust + GPUI，没有 WebView。
 - **核心逻辑共享**：曲库与配置逻辑来自主线的 `bgm-core`，以 `core/` 形式内置在本仓库，
-  当前同步到主线 `bgm-tauri2@0f2cc01`。
+  当前同步到主线 `bgm-tauri2@8a566b2`。
 - **已知差异**：
   - 桌面集成面向 macOS。Windows 媒体控件、空间音效和音频增强以及 Linux MPRIS2 目前由主线提供。
   - macOS 系统包 FFmpeg 默认未编译 chromaprint 编码器，F19 指纹索引与相似度聚组在 GPUI 端采用纯 Rust `rodio` + FFT/subband 引擎实现，按文件软删除与垃圾箱恢复沿用共享核心 `bgm-core`。
@@ -43,14 +43,14 @@
 
 ### 主线新增工具
 
-- 「音频工具」可启用本地曲库索引，用音频文件或 5–30 秒麦克风片段查找相似曲目。支持查阅同主干副本和相同指纹组，经确认将勾选文件移入曲库回收站。
+- 「音频工具」支持用本地文件或 5–30 秒麦克风片段以声搜声。同一录音先匹配原有音频指纹；启用 CLAP 声纹后，翻唱、移调或不同音色的候选由 48 kHz 声纹召回、旋律对齐排序，并标为「相似版本」。小批量会自动生成声纹，大曲库可点击「生成声纹」。查重支持按文件移入曲库回收站。
 - 「歌单迁移」批量读取网易云音乐、QQ 音乐和汽水音乐的公开分享链接，按来源和原曲序预览，支持复制或保存 UTF-8 TXT。平台失败或只返回部分曲目时会分别提示。
 - 「文生语音」从输入或导入脚本开始，可选音色并预览分段，底部操作区会提示下载所需模型或直接生成。已安装模型随生成加载。生成完成后可直接点底部主按钮「试听」，旁边可保存 WAV 或重新生成。试听使用系统默认输出，按设备支持的流配置回退。Edge 在线朗读免下载模型，音色支持按语言、地区或名称搜索，合成时脚本文本会发送给 Microsoft Edge 在线朗读。ZipVoice 和 CosyVoice3 支持本地音色克隆。三种引擎均可另存最长 30 分钟的 WAV。音色克隆支持 11 个内置参考音色（含缺逐字稿拦截校验）或 5–15 秒麦克风参考录音及 WAV、MP3、FLAC、OGG、M4A 文件。导入后请填写音频中实际说出的逐字稿。三个本地模型（ZipVoice INT8/FP32、CosyVoice3 ONNX）均支持在线校验下载、取消与按模型保存自定义下载源（`ttsDownloadUrls`）。麦克风录音需在应用包中授予系统权限。
 - 还对齐了曲目右键「在 Finder 中显示」、基于 `assets/bg/` 的内置壁纸动态发现，以及按配置目录锁定的桌面单实例保护与二次启动唤起。
 
 CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型管理」选中 CosyVoice3 后可分别安装模型（ModelScope 13 个权重与配置）和准备推理环境。环境准备会自动下载并校验内置的 [uv](https://docs.astral.sh/uv/)（支持 PyPI 镜像回退），复用可用 Python 3.11 或下载专用解释器，并在启动模型前检查关键依赖。模型管理提供「修复运行环境」入口。macOS 首次编译 `pyworld` 需要 Apple Command Line Tools。默认模型包约 3.4 GB，环境和权重就绪后可离线合成。
 
-本轮业务与共享核心已完整对齐主线 `bgm-tauri2@0f2cc01`，实机/实测验收状态见 [OpenSpec 路线图](openspec/roadmap.md)。
+主线 `bgm-tauri2@8a566b2` 的同步范围和验证结果见 [同步检查点](openspec/upstream-sync.md)。
 
 功能图标使用编译期内嵌的 Lucide SVG。macOS 应用图标使用 Icon Composer 的分层资源，侧栏品牌区使用同一图案。
 默认窗口 1240×820，最小 1020×680。预览图：[1240×820](preview-1240x820.png) · [1020×680](preview-1020x680.png) · [歌曲页](preview-now-playing.png)。
@@ -92,7 +92,7 @@ cargo run
 scripts/package-macos.sh
 ```
 
-产物位于 `target/macos/TFY-BGM.app`。脚本编译 `assets/macos/AppIcon.icon` 到系统资源目录，并使用本机临时签名。缺少 Metal 离线编译组件时可加 `--runtime-shaders`。如需随包提供推理运行库，将 `TFY_ASR_RUNTIME_DIR` 指向包含 2.0.2 的 `libsherpa-onnx-c-api.dylib` 和配套动态库的目录。
+产物位于 `target/macos/TFY-BGM.app`。脚本编译 `assets/macos/AppIcon.icon` 到系统资源目录，并使用本机临时签名。缺少 Metal 离线编译组件时可加 `--runtime-shaders`。如需随包提供推理运行库，将 `TFY_ASR_RUNTIME_DIR` 指向包含 2.0.2 的 `libsherpa-onnx-c-api.dylib` 和配套动态库的目录。CLAP 模型随应用包提供，跨版本搜索使用通用推理库中的 `libonnxruntime.dylib`，需要 ONNX Runtime API 24 或更新版本。
 
 首次使用时，默认曲库位于 `~/Library/Application Support/tfy-bgm-gpui/bgm/`，应用会创建分类子目录。已有音乐文件夹会在升级后继续使用，`TFY_BGM_DIR` 可以临时指定曲库。调试构建优先读取本仓库的 `bgm/`，其次读取相邻主线仓库的 `../tfy-bgm/bgm`。
 

@@ -147,7 +147,10 @@ impl ModelCatalog {
                 if depth < MAX_SCAN_DEPTH
                     && !label.starts_with('.')
                     && !label.eq_ignore_ascii_case("separation")
-                    && !(depth == 0 && label.eq_ignore_ascii_case("tts"))
+                    && !(depth == 0
+                        && ["tts", crate::audio_index::EMBEDDING_DIR_NAME]
+                            .iter()
+                            .any(|kind| label.eq_ignore_ascii_case(kind)))
                 {
                     self.scan_directory(&relative.join(&name), depth + 1);
                 }
@@ -216,6 +219,7 @@ mod tests {
             ".hidden/model",
             "separation/model",
             "tts/kokoro-int8-multi-lang-v1_1",
+            "sound-embedding/clap-htsat-unfused",
             "first/second/third/model/fifth",
             "incomplete",
         ] {

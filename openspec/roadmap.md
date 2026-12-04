@@ -53,7 +53,7 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 - [多音乐文件夹与界面交互升级归档](changes/archive/2026-11-28-upgrade-library-folders-and-ux/tasks.md)
 
 
-## 上游最新同步（`origin/bgm-tauri2@0f2cc01`）
+## 上一轮同步（`origin/bgm-tauri2@0f2cc01`）
 
 已完成基于主线 `bgm-tauri2@0f2cc01` 的业务与共享核心全量同步：`core/` 已原样同步该提交（仅在 `#[cfg(test)]` 下保留 2 处 macOS 测试兼容守卫，非测试代码逐字节一致），同步 `prefs.json` v5（`ttsDownloadUrls`）、`bgm_core::ops::trash_indexed_files`、`bgm_core::loudness::normalize_wav`、`bgm_core::process`，并完整接入内置 11 个参考音色（`models/voices/` + `prompts.json`）及新版内置壁纸（`assets/bg/` 动态发现、移除旧版 `1.mp4`/`2.jpg`）、曲目菜单「在 Finder 中显示」、应用单实例锁与唤起聚焦。
 
@@ -63,6 +63,6 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 | F20 公开歌单迁移 | [归档任务](changes/archive/2026-11-28-align-playlist-migration/tasks.md) | 已对齐网易云、QQ 音乐（适配 `i.y.qq.com/qzone-music`）、汽水音乐抓取、SSRF/Redirect 防护与 Fake-IP TUN 下 DoH 公网解析回退，完成三平台真实公开歌单抓取实测。 |
 | F21 文生语音 | [归档任务](changes/archive/2026-11-28-align-text-to-speech/tasks.md) | 已对齐 5 种官方模型规格与校验、`prefs.ttsDownloadUrls` 持久化和下载源验证、Kokoro v1.1（103 说话人）、ZipVoice 共享词典/声码器、CosyVoice3 Python 3.11 CPU 运行时、11 个内置参考音色及缺逐字稿拦截（`0f2cc01`）；已完成 Kokoro INT8、ZipVoice INT8 与 CosyVoice3 ONNX 真实下载与 CPU 合成实测。已修复长脚本导出误触发参考音频的 15 秒限制，并用 Kokoro INT8 验证约 72 秒 WAV 输出。当前结果就绪后，底部主按钮切换为试听。 |
 
-## 正在同步 `bgm-tauri2@8a566b2`
+## 本轮同步（`bgm-tauri2@8a566b2`）
 
-`425929e` 的字幕原音识别、口播音视频导入、偏好和 HTTP 任务契约已对齐。其余增量按[同步检查点](upstream-sync.md)记录和追踪。
+已对齐字幕原音识别与口播素材导入、独立曲库分发、CosyVoice3 环境修复、参考音频导入、Edge 在线朗读及 CLAP 跨版本以声搜声。上游提交与验证场景见[同步检查点](upstream-sync.md)。

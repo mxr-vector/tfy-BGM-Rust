@@ -17,6 +17,10 @@ pub(super) struct AudioTools {
     cached_checked: bool,
     scan_revision: Option<u64>,
     indexing: Option<Arc<Progress>>,
+    embedding: Option<Arc<Progress>>,
+    embedding_revision: Option<u64>,
+    embedding_paused: bool,
+    embedding_error: Option<String>,
     retry: bool,
     hits: Vec<Hit>,
     query: Option<Arc<AtomicBool>>,
@@ -48,6 +52,10 @@ impl AudioTools {
             cached_checked: false,
             scan_revision: None,
             indexing: None,
+            embedding: None,
+            embedding_revision: None,
+            embedding_paused: false,
+            embedding_error: None,
             retry: false,
             hits: Vec::new(),
             query: None,
@@ -88,6 +96,11 @@ impl AudioTools {
         if let Some(progress) = &self.indexing {
             progress.cancelled.store(true, Ordering::Relaxed);
         }
+        if let Some(progress) = &self.embedding {
+            progress.cancelled.store(true, Ordering::Relaxed);
+        }
+        self.embedding_revision = None;
+        self.embedding_error = None;
         self.discard_query();
         self.index = None;
         self.scan_revision = None;
@@ -144,10 +157,11 @@ impl Workspace {
 
         let tools = &mut self.audio_tools;
         let revision = self.library.scan_revision();
-        if !tools.settings.enabled
-            || tools.indexing.is_some()
-            || tools.scan_revision == Some(revision)
-        {
+        if !tools.settings.enabled || tools.indexing.is_some() || tools.embedding.is_some() {
+            return;
+        }
+        if tools.scan_revision == Some(revision) {
+            self.start_embedding_backfill(false, cx);
             return;
         }
         let roots = tools.roots.clone();
@@ -246,6 +260,82 @@ impl Workspace {
                 cx.notify();
             })
             .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn start_embedding_backfill(&mut self, manual: bool, cx: &mut Context<Self>) {
+        let revision = self.library.scan_revision();
+        let tools = &mut self.audio_tools;
+        if !tools.settings.enabled || tools.indexing.is_some() || tools.embedding.is_some() {
+            return;
+        }
+        let Some(index) = tools.index.clone() else {
+            return;
+        };
+        let missing = index.available().saturating_sub(index.embedded());
+        if missing == 0
+            || (!manual
+                && (missing > 50
+                    || tools.embedding_paused
+                    || tools.embedding_revision == Some(revision)))
+        {
+            return;
+        }
+        tools.embedding_revision = Some(revision);
+        if manual {
+            tools.embedding_paused = false;
+        }
+        if let Err(error) = audio_index::embedding_availability() {
+            if tools.embedding_error.as_ref() != Some(&error) {
+                tools.embedding_error = Some(error);
+                cx.notify();
+            }
+            return;
+        }
+        tools.embedding_error = None;
+        let progress = Arc::new(Progress::default());
+        progress.total.store(missing, Ordering::Relaxed);
+        tools.embedding = Some(progress.clone());
+        let worker_progress = progress.clone();
+        let original = index.clone();
+        let cache = tools.cache_path.clone();
+        let task = cx.background_executor().spawn(async move {
+            let mut updated = (*original).clone();
+            let written = updated.complete_embeddings(&worker_progress)?;
+            if written == 0 || worker_progress.cancelled.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            let error = updated.save(&cache).err();
+            Ok::<_, String>(Some((updated, error)))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let tools = &mut this.audio_tools;
+                tools.embedding = None;
+                if !progress.cancelled.load(Ordering::Relaxed)
+                    && tools.settings.enabled
+                    && tools
+                        .index
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &index))
+                    && tools.roots == this.library.indexed_roots()
+                {
+                    match result {
+                        Ok(Some((updated, error))) => {
+                            tools.index = Some(Arc::new(updated));
+                            tools.embedding_error =
+                                error.map(|error| format!("保存声纹失败：{error}"));
+                        }
+                        Err(error) => tools.embedding_error = Some(error),
+                        Ok(None) => {}
+                    }
+                }
+                this.poll_audio_tools(cx);
+                cx.notify();
+            });
         })
         .detach();
         cx.notify();
@@ -367,7 +457,10 @@ impl Workspace {
                 }
                 tools.query = None;
                 match result {
-                    Ok(hits) => tools.hits = hits,
+                    Ok(result) => {
+                        tools.hits = result.hits;
+                        tools.query_message = result.warning;
+                    }
                     Err(error) => tools.query_message = Some(error),
                 }
                 if tools.hits.is_empty() && tools.query_message.is_none() {
@@ -505,7 +598,7 @@ impl Workspace {
                     .as_ref()
                     .map(|error| tool_banner(error.clone(), true)),
             );
-        let indexing = state.indexing.is_some();
+        let indexing = state.indexing.is_some() || state.embedding.is_some();
         if enabled {
             index_panel = index_panel.child(div().flex().child(self.tiny_button(
                 if settings_open {
@@ -599,6 +692,16 @@ impl Workspace {
                 .index
                 .as_ref()
                 .is_some_and(|index| index.available() > 0);
+        let counts = state
+            .index
+            .as_ref()
+            .map(|index| (index.embedded(), index.available()));
+        let embedding_progress = state.embedding.as_ref().map(|progress| {
+            let complete = progress.complete.load(Ordering::Relaxed);
+            let total = progress.total.load(Ordering::Relaxed);
+            (complete, total)
+        });
+        let embedding_error = state.embedding_error.clone();
         let elapsed = state
             .recording
             .as_ref()
@@ -697,7 +800,11 @@ impl Workspace {
                             .bg(fade(theme_color(ACCENT), 0.12))
                             .text_xs()
                             .text_color(theme_color(ACCENT))
-                            .child(format!("{}%", hit.score)),
+                            .child(if hit.similar_version {
+                                format!("相似版本 · {}%", hit.score)
+                            } else {
+                                format!("同一录音 · {}%", hit.score)
+                            }),
                     )
                     .child(self.tiny_button(
                         "在访达中显示",
@@ -752,10 +859,70 @@ impl Workspace {
                         )),
                 )
             });
+        if let Some((embedded, total)) = counts {
+            let status = match embedding_progress {
+                Some((complete, pending)) => format!("正在生成跨版本声纹 · {complete} / {pending}"),
+                None => format!("跨版本声纹 · {embedded} / {total}"),
+            };
+            search_panel = search_panel
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(tool_message(status))
+                        .when(embedding_progress.is_some(), |row| {
+                            row.child(self.tiny_button(
+                                "取消生成声纹",
+                                "cancel-audio-embedding",
+                                cx,
+                                |this, _, cx| {
+                                    let tools = &mut this.audio_tools;
+                                    if let Some(progress) = &tools.embedding {
+                                        progress.cancelled.store(true, Ordering::Relaxed);
+                                        tools.embedding_paused = true;
+                                    }
+                                    cx.notify();
+                                },
+                            ))
+                        })
+                        .when(embedded < total && !indexing, |row| {
+                            row.child(self.tiny_button(
+                                "生成声纹",
+                                "build-audio-embedding",
+                                cx,
+                                |this, _, cx| this.start_embedding_backfill(true, cx),
+                            ))
+                        }),
+                )
+                .when_some(embedding_error, |panel, error| {
+                    let can_install = error == "跨版本识别需要安装通用推理库";
+                    panel.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_wrap()
+                            .child(tool_message(error))
+                            .when(can_install, |row| {
+                                row.child(self.tiny_button(
+                                    "安装通用推理库",
+                                    "audio-embedding-install-runtime",
+                                    cx,
+                                    |this, _, cx| this.start_sherpa_runtime_install(cx),
+                                ))
+                            }),
+                    )
+                });
+        }
         if let Some(elapsed) = elapsed {
             let seconds = elapsed as f64 / 1000.0;
             let ready = elapsed >= 5_000;
             search_panel = search_panel
+                .child(tool_message(
+                    "建议录制 10–30 秒清晰片段，原生采集保留伴奏。".into(),
+                ))
                 .child(tool_progress_bar((seconds / 30.0).clamp(0.0, 1.0) as f32))
                 .child(
                     div()
