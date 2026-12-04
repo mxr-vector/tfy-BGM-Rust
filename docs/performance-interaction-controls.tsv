@@ -223,15 +223,15 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 曲库	loopback-start	签名 App 启动	scripts/workspace-perf-probe.py	probe	匿名目录返回 1,802 首且 ready	基线及候选 App API	三轮中位数 361.9→589.9 ms；保留全部观测，GUI 可操作时间另计
 底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	首曲 34.6→30.3 ms，切歌 27.8→34.3 ms
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	曲库播放单核 CPU 38.58%→26.58%，单独列出空闲数据和采样口径
-曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	待执行	
+曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	五轮真实键盘切页，结束后第 1–6 秒 RSS 中位数 193.06→192.22 MiB；不判定长期内存趋势
 导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	待执行	与回环 API 启动时间分别报告
 字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	识别完成后往返保留结果且实际显示歌词；未确认开始时仍在后台运行，直接识别无取消入口
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	待执行	
-外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	
-外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	待执行	
-系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	待执行	独立测试副本可能和其他实例共存
-系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	播放、切歌、关闭且按钮有反馈	待执行	
+外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
+外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
+系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI 部分	用 Tab 及回车实际验证独立副本的开关 关→开→关；工具仅显示 App 窗口，系统菜单栏图标计数待验证
+系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	播放、切歌、关闭且按钮有反馈	候选 GUI 部分	使用桌面歌词快捷键，当前 AX 仍仅列出主窗口；HUD 按钮未触发
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	待执行	
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
