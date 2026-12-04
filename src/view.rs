@@ -6565,7 +6565,7 @@ impl Workspace {
                 .child(entity)
         };
         div()
-            .px_5()
+            .px_6()
             .pb_4()
             .flex()
             .flex_col()
@@ -7324,7 +7324,7 @@ impl Workspace {
             .min_h(px(0.))
             .flex()
             .flex_col()
-            .px_5()
+            .px_6()
             .child(
                 div()
                     .py_3()
