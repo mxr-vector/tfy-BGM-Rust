@@ -94,12 +94,15 @@ scripts/package-macos.sh
 
 产物位于 `target/macos/TFY-BGM.app`。脚本编译 `assets/macos/AppIcon.icon` 到系统资源目录，并使用本机临时签名。缺少 Metal 离线编译组件时可加 `--runtime-shaders`。如需随包提供推理运行库，将 `TFY_ASR_RUNTIME_DIR` 指向包含 2.0.2 的 `libsherpa-onnx-c-api.dylib` 和配套动态库的目录。
 
-曲库查找顺序（与主线 `library_root.rs` 一致）：
+首次使用时，默认曲库位于 `~/Library/Application Support/tfy-bgm-gpui/bgm/`，应用会创建分类子目录。已有音乐文件夹会在升级后继续使用，`TFY_BGM_DIR` 可以临时指定曲库。调试构建优先读取本仓库的 `bgm/`，其次读取相邻主线仓库的 `../tfy-bgm/bgm`。
 
-1. 环境变量 `TFY_BGM_DIR`
-2. 上次在界面里选过的目录
-3. 开发模式优先读取本仓库的 `bgm/`，然后读取相邻主线仓库的 `../tfy-bgm/bgm`
-4. 外置曲库：程序同级 `bgm/` → 当前目录 `bgm/` → 配置目录 `bgm/`，都没有时自动创建
+如已取得独立 `bgm.zip`，解压后在侧栏「音乐文件夹」添加其中的 `bgm/`。可将自己有权分发的曲库打成同一格式：
+
+```bash
+python3 scripts/package-library.py /path/to/bgm
+```
+
+产物为 `target/macos/bgm.zip`，可通过 `--output-dir` 更改输出目录。
 
 配置写在 `~/Library/Application Support/tfy-bgm-gpui/`（`prefs.json`、`categories.json`、`config.json`、`schedule.json`、`loops.json`），与 Tauri 版的 `com.yuanjie.tfybgm` 分开。GPUI 外观单独保存在 `appearance.json`，旧版外观会在首次读取时迁移。
 

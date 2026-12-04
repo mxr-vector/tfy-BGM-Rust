@@ -1861,26 +1861,19 @@ pub fn config_dir() -> PathBuf {
         .join("tfy-bgm-gpui")
 }
 
-/// 曲库根目录解析，优先级与主线一致：
-/// 环境变量 → 用户自选目录 → 开发仓库 `bgm/`（仅 debug）→ 外置曲库。
+/// 新配置的曲库根目录解析：环境目录、用户自选目录、调试曲库、用户数据目录。
 fn resolve_root(prefs: &Prefs) -> (PathBuf, LibrarySource, Vec<String>) {
-    let exe = env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .map(|dir| dir.join(LIBRARY_DIR_NAME));
-    let cwd = env::current_dir()
-        .ok()
-        .map(|dir| dir.join(LIBRARY_DIR_NAME));
-    let bundled = if cfg!(debug_assertions) {
-        dev_bundled_root()
-    } else {
-        None
-    };
     resolve_root_candidates(
-        env::var_os(LIBRARY_ENV_VAR).map(PathBuf::from),
+        env::var_os(LIBRARY_ENV_VAR)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from),
         prefs.library_dir.as_deref().map(PathBuf::from),
-        bundled,
-        [exe, cwd, Some(config_dir().join(LIBRARY_DIR_NAME))],
+        if cfg!(debug_assertions) {
+            dev_bundled_root()
+        } else {
+            None
+        },
+        config_dir().join(LIBRARY_DIR_NAME),
     )
 }
 
@@ -1888,7 +1881,7 @@ fn resolve_root_candidates(
     from_env: Option<PathBuf>,
     custom: Option<PathBuf>,
     bundled: Option<PathBuf>,
-    [exe_root, cwd_root, config_root]: [Option<PathBuf>; 3],
+    fallback: PathBuf,
 ) -> (PathBuf, LibrarySource, Vec<String>) {
     let mut warnings = Vec::new();
     if let Some(path) = from_env {
@@ -1905,7 +1898,7 @@ fn resolve_root_candidates(
             return (absolute(path), LibrarySource::Custom, warnings);
         }
         warnings.push(format!(
-            "自定义曲库目录不存在，已回退到外置曲库：{}",
+            "自定义曲库目录不存在，已回退到默认曲库：{}",
             path.display()
         ));
     }
@@ -1913,31 +1906,15 @@ fn resolve_root_candidates(
         return (absolute(root), LibrarySource::Bundled, warnings);
     }
 
-    if let Some(root) = [&exe_root, &cwd_root, &config_root]
-        .into_iter()
-        .flatten()
-        .find(|root| root.is_dir())
+    if let Err(error) =
+        fs::create_dir_all(&fallback).and_then(|()| tempfile::tempfile_in(&fallback).map(drop))
     {
-        return (absolute(root.clone()), LibrarySource::External, warnings);
+        warnings.push(format!(
+            "默认曲库目录 {} 不可写：{error}。可通过「音乐文件夹」选择其他位置。",
+            fallback.display()
+        ));
     }
-
-    for root in [&exe_root, &config_root].into_iter().flatten() {
-        match fs::create_dir_all(root) {
-            Ok(()) => return (absolute(root.clone()), LibrarySource::External, warnings),
-            Err(error) => {
-                warnings.push(format!("无法创建外置曲库目录 {}：{error}", root.display()))
-            }
-        }
-    }
-
-    let fallback = exe_root
-        .or(cwd_root)
-        .or(config_root)
-        .unwrap_or_else(|| PathBuf::from(LIBRARY_DIR_NAME));
-    warnings.push(format!(
-        "未找到可用的曲库目录，请在程序同级创建 {LIBRARY_DIR_NAME}/，或通过「切换曲库目录」选择文件夹"
-    ));
-    (fallback, LibrarySource::External, warnings)
+    (absolute(fallback), LibrarySource::External, warnings)
 }
 
 fn ensure_category_dirs(root: &Path, categories: &[bgm_core::Category]) -> Vec<String> {
@@ -3764,16 +3741,14 @@ mod tests {
     }
 
     #[test]
-    fn library_sources_follow_priority_and_can_create_the_external_fallback() {
+    fn library_sources_follow_priority_and_create_the_user_default() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         let env = root.join("env");
         let custom = root.join("custom");
         let bundled = root.join("bundled");
-        let exe = root.join("exe");
-        let cwd = root.join("cwd");
-        let config = root.join("config");
-        for candidate in [&env, &custom, &bundled, &exe, &cwd] {
+        let config = root.join("config/bgm");
+        for candidate in [&env, &custom, &bundled] {
             fs::create_dir(candidate).unwrap();
         }
         let resolve = || {
@@ -3781,27 +3756,32 @@ mod tests {
                 Some(env.clone()),
                 Some(custom.clone()),
                 Some(bundled.clone()),
-                [Some(exe.clone()), Some(cwd.clone()), Some(config.clone())],
+                config.clone(),
             )
         };
         for (expected, source) in [
             (&env, LibrarySource::Env),
             (&custom, LibrarySource::Custom),
             (&bundled, LibrarySource::Bundled),
-            (&exe, LibrarySource::External),
-            (&cwd, LibrarySource::External),
         ] {
             let (found, kind, _) = resolve();
             assert_eq!(found, *expected);
             assert_eq!(kind, source);
             fs::remove_dir(expected).unwrap();
         }
-        fs::write(&exe, b"blocks external directory creation").unwrap();
         let (found, kind, warnings) = resolve();
         assert_eq!(found, config);
         assert_eq!(kind, LibrarySource::External);
         assert!(config.is_dir());
-        assert_eq!(warnings.len(), 3);
+        assert_eq!(warnings.len(), 2);
+
+        fs::remove_dir(&config).unwrap();
+        fs::write(&config, b"file already exists").unwrap();
+        let (found, kind, warnings) = resolve();
+        assert_eq!(found, config);
+        assert_eq!(kind, LibrarySource::External);
+        assert!(warnings.iter().any(|warning| warning.contains("不可写")));
+        assert_eq!(fs::read(config).unwrap(), b"file already exists");
     }
 
     #[test]
