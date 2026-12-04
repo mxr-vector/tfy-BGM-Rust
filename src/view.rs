@@ -4227,7 +4227,11 @@ impl Workspace {
                         self.nav_button(
                             "nav-subtitles",
                             "list-music",
-                            "字幕生成",
+                            if self.subtitle_progress.is_some() {
+                                "字幕处理中"
+                            } else {
+                                "字幕生成"
+                            },
                             self.subtitle_catalog
                                 .records
                                 .as_ref()
@@ -7026,6 +7030,11 @@ impl Workspace {
                 let song = self.library.song(key)?;
                 let select_key = key.clone();
                 let remove_key = key.clone();
+                let pending_status = self
+                    .subtitle_progress
+                    .as_ref()
+                    .filter(|(running, _)| running == key)
+                    .map_or("待生成", |_| "生成中");
                 Some(
                     div()
                         .id(SharedString::from(format!("pending-subtitle-{key}")))
@@ -7047,7 +7056,7 @@ impl Workspace {
                                     div()
                                         .text_xs()
                                         .text_color(theme_color(MUTED))
-                                        .child("待生成"),
+                                        .child(pending_status),
                                 ),
                         )
                         .when(can_select, |row| {
@@ -7088,7 +7097,13 @@ impl Workspace {
             Some(Ok(records)) => {
                 let rows = records.iter().map(|record| {
                     let title = record.title.as_deref().unwrap_or(&record.key);
-                    let record_status = if self.library.song(&record.key).is_some() {
+                    let record_status = if self
+                        .subtitle_progress
+                        .as_ref()
+                        .is_some_and(|(running, _)| running == &record.key)
+                    {
+                        "正在重新生成"
+                    } else if self.library.song(&record.key).is_some() {
                         "已生成"
                     } else {
                         "已生成 · 曲目已移出曲库"
@@ -7258,6 +7273,10 @@ impl Workspace {
                                                 ),
                                             ]
                                             .into_iter()
+                                            .filter(|(delivery, _, _)| {
+                                                !record.subtitle_only
+                                                    || matches!(delivery, SubtitleDelivery::Text(_))
+                                            })
                                             .map(
                                                 |(delivery, label, id)| {
                                                     let key = record.key.clone();
