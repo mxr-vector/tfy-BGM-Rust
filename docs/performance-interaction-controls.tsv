@@ -26,12 +26,12 @@
 字幕	save-subtitle-segments	保存分段	src/view.rs:6628	segment_editor_page	触发后观察 save_subtitle_segments	待执行	
 字幕	select-pending-subtitle-{pending_id}	选择	src/view.rs:7031	subtitle_page	触发后观察 open_subtitle_generation	待执行	
 字幕	remove-pending-subtitle-{pending_id}	移除	src/view.rs:7039	subtitle_page	触发后观察 可见状态、选值或目标页	待执行	
-字幕	preview-subtitle-{}	预览	src/view.rs:7098	subtitle_page	触发后观察 preview_subtitle_record	待执行	
+字幕	preview-subtitle-{}	预览	src/view.rs:7098	subtitle_page	触发后观察 preview_subtitle_record	候选 GUI	用键盘触发真实预览，显示 1 段及 SRT/LRC
 字幕	edit-subtitle-segments-{}	分段编辑	src/view.rs:7110	subtitle_page	触发后观察 open_segment_editor	待执行	
 字幕	export-subtitle-{}	导出	src/view.rs:7122	subtitle_page	触发后观察 export_subtitle_record	待执行	
 字幕	delete-subtitle-{}	删除	src/view.rs:7130	subtitle_page	触发后观察 remove_subtitle_record	待执行	
 字幕	open-vocals / open-accompaniment	打开人声／伴奏	src/view.rs:7180	subtitle_page	触发后观察 open_separated_audio	待执行	
-字幕	reveal-vocals / reveal-accompaniment / reveal-srt / reveal-lrc	在访达显示音轨或字幕	src/view.rs:7244	subtitle_page	触发后观察 reveal_subtitle_delivery	待执行	首次候选对未生成的音轨仍显示入口；下一版需点击复验
+字幕	reveal-vocals / reveal-accompaniment / reveal-srt / reveal-lrc	在访达显示音轨或字幕	src/view.rs:7244	subtitle_page	触发后观察 reveal_subtitle_delivery	候选 GUI 部分	未分离记录预览仅显示 SRT/LRC；打开访达和有音轨两种状态待跑
 字幕	generate-selected-subtitle	选择曲目…	src/view.rs:7302	subtitle_page	触发后观察 open_song_picker	待执行	
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7316	subtitle_page	触发后观察 prompt_for_import	待执行	
 字幕	refresh-subtitles	刷新	src/view.rs:7326	subtitle_page	触发后观察 reload_subtitle_catalog	待执行	
@@ -210,12 +210,12 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 文生语音	native-script-sheet	脚本编辑、粘贴、保存	src/view/speech_tools.rs:450	edit_speech_text	保存脚本且格式与计数更新	候选 GUI	实际打开编辑表单、粘贴并保存匿名脚本
 文生语音	synthesis-primary	生成语音与切页返回	src/view/speech_tools.rs:1481	speech_delivery_bar	显示进度与试听、保存	候选 GUI	1/1 进度，往返后保留 24 kHz／5.9 秒结果
 字幕	opened-from-track	歌曲页 生成字幕	src/view.rs:7692	now_playing_page	打开字幕页并选中当前曲目	基线 GUI	选中匿名 Beta
-设置	general-tab	常规	src/view.rs:8814	settings_layer	显示应用主题及行为	基线 GUI	设置弹层实际打开
-设置	wallpaper-tab	壁纸	src/view.rs:8814	settings_layer	显示壁纸和强度	待执行	
+设置	general-tab	常规	src/view.rs:8814	settings_layer	显示应用主题及行为	候选 GUI	⌘逗号打开，Tab 显示常规页焦点
+设置	wallpaper-tab	壁纸	src/view.rs:8814	settings_layer	显示壁纸和强度	候选 GUI	Tab＋回车实际打开，见预设、强度、缩放和模糊
 设置	playback-tab	播放	src/view.rs:8814	settings_layer	显示播放开关、淡化和设备	候选 GUI	播放与输出设置实际打开并验证路由段
-设置	export-tab	导出	src/view.rs:8814	settings_layer	显示响度方案与功能状态	待执行	
-设置	models-tab	语音模型	src/view.rs:8814	settings_layer	显示推理库、ASR、目录和高级选项	待执行	
-设置	api-tab	本机接口	src/view.rs:8814	settings_layer	显示端口及鉴权设置	待执行	
+设置	export-tab	导出	src/view.rs:8814	settings_layer	显示响度方案与功能状态	候选 GUI	Tab＋回车实际打开，可见四档响度预设及 FFmpeg 就绪
+设置	models-tab	语音模型	src/view.rs:8814	settings_layer	显示推理库、ASR、目录和高级选项	候选 GUI	Tab＋回车实际打开，签名包携带 sherpa-onnx 2.0.2，Qwen3 文件 9/9
+设置	api-tab	本机接口	src/view.rs:8814	settings_layer	显示端口及鉴权设置	候选 GUI	Tab＋回车实际打开，确认隔离端口 18740 输出和令牌字段状态
 设置	app-route-add-remove	添加及移除应用输出	src/view.rs:10949	playback_settings	路由计数改变并显示设备	候选 GUI	隔离 BlackHole 路由 1→2→1，实际显示有设备名的添加与移除确认
 系统	native-login-item	登录时启动	src/view.rs:10742	general_settings	需系统授权改变登录启动	阻塞	本轮范围无系统设置变化
 系统	native-microphone	录音和系统授权	src/microphone.rs	record	授权后录音，拒绝时可恢复	阻塞	真实麦克风未启用，待授权
@@ -237,7 +237,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
 曲库	folder-open	音乐文件夹	src/view.rs:4309	sidebar	打开隔离曲库目录管理	待执行	
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7331	subtitle_page	打开原生文件面板、明确目录和分类并导入	候选 GUI	24 kHz 匿名 WAV 实际导入 epic
-字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI 发现问题	候选出现第 1/1 段与待生成矛盾，修复待复验
+字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI 部分	本地修复后实测再次生成显示第 1/1 段、列表「正在重新生成」和侧栏「字幕处理中」；首次生成行仍需独立复测
 字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	待执行	
 歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	待执行	
 歌曲和歌词	now-playing-lyrics	生成文本回流到播放页	src/view.rs:7781	now_playing_page	当前曲目显示识别文字和高亮	候选 GUI	显示 1 段识别结果与生成完成信息
@@ -249,4 +249,5 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 设置	font-picker-selection	选择字体	src/view.rs:10924	font_picker	选择后显示预览且持久	待执行	
 设置	wallpaper-preset	壁纸预设选择	src/view.rs:14399	wallpaper_settings	点击后预览和选中态一致	待执行	
 节目单	schedule-expand	展开节目及安排	src/view.rs:15030	schedule_page	折叠和展开指定节目	待执行	
-系统	accessible-custom-controls	原生可访问性及键盘焦点	src/view/controls.rs	keyboard_control	方向/Tab/Return 焦点可感知，原生辅助技术可访问	候选 GUI 部分	AX 仅列出原生窗口和菜单；自绘控件需坐标点击，⌘F 已通过
+系统	accessible-custom-controls	原生可访问性及键盘焦点	src/view/controls.rs	keyboard_control	方向/Tab/Return 焦点可感知，原生辅助技术可访问	候选 GUI 部分	实际验证 ⌘F、⌘逗号及 Tab／回车进入各设置和字幕页。AX 树仍仅暴露原生窗口和菜单
+字幕	asr-signed-loopback	最新签名包真实 Qwen 识别	target/ux-perf/subtitle-gui/asr-api-result.json	ASR 任务	无分离时保留 SRT/LRC 且无音轨	候选 App API	1 段，API 请求到结果 1.04 秒
