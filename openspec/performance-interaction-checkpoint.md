@@ -98,3 +98,6 @@
 - 字幕 API 测量工具已实跑一对完整样本。首次处理排除脚本对嵌套 task 响应读取错误，修复后用 `subs2` 运行。第一对两次直识别、两次 UVR 双轨，产出有效字幕和对应双轨。基线与优化候选的分离进程分别达到 4,391.10／4,388.66 MiB 的物理峰值，ASR 工作进程约 1,520 MiB；两边卸载后冷却尾部均没有子进程。正式两对仍在跑。已准备只改变双轨会话生命周期的补丁和验证要求。
 
 - 二进制身份复核校正了 0197110 的诊断结论。普通 `TFY-BGM-Frame-Candidate.app` 和 `TFY-BGM-Metal-Candidate.app` 都含基线诊断源码路径，也缺候选的解锁和分页标记。两个旧包已停用，原有帧日志只作基线内部参考，AppKit 计数也只属于基线。正式 `TFY-BGM-UX-Perf-Memory.app` 和 `TFY-BGM-UX-Perf-Serial.app` 含修复标记及无帧诊断，旧长曲与字幕数据仍有效。后续候选诊断必须使用独立 Cargo target，并验明候选源码路径和控件标记，不能靠代码签名或最终 SHA 差异判断内容。
+
+- 串行首对完成并可核对 `target/ux-perf/subserial/{1-baseline,1-candidate}`。每边两次识别和双轨均生成对应文件，卸载后无子进程。分离物理峰值基线约 4,390 MiB，候选约 2,207 MiB。随原生模型改串行，短样本的双轨端到端耗时变长。原生输出保持人声、伴奏、SRT、LRC。独立 `TFY-BGM-UX-Perf-Serial.app` 通过签名、源码标记核对及全工作区 303 个测试。
+- 第二对串行字幕实测仍在采集。随后自动构建专用 `metal-candidate-target`，目标 `TFY-BGM-Metal-Verified-Candidate.app`，核对目标自带候选控件、PCM 修复、实际分离代码及 Cargo manifest 路径，无基线源码路径。

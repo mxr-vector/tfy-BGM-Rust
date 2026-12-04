@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::ptr::{self, NonNull};
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::{ACCOMPANIMENT_WAV, VOCALS_WAV, models};
@@ -14,7 +14,6 @@ use crate::library::sherpa;
 const SAMPLE_RATE: u32 = 44_100;
 pub(super) const JOB_FILE: &str = "job.json";
 pub(super) const RESULT_FILE: &str = "result.json";
-const LONG_AUDIO_FRAMES: usize = 10 * 60 * SAMPLE_RATE as usize;
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Job {
@@ -41,46 +40,29 @@ fn execute(job: &Job, directory: &Path) -> Result<()> {
     job.vocals.validate()?;
     job.accompaniment.validate()?;
     let input = decode(&job.source, &directory.join("decoded.f32"))?;
-    let frames = input[0].len();
+    let channels = [&input[0][..], &input[1][..]];
     let library = sherpa::open(&job.runtime).map_err(anyhow::Error::msg)?;
     let api = Api::load(&library)?;
-    let cores = std::thread::available_parallelism().map_or(2, |cores| cores.get());
-    let parallel = frames <= LONG_AUDIO_FRAMES;
-    let threads = (cores / if parallel { 2 } else { 1 }).clamp(1, 4) as i32;
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |cores| cores.get())
+        .clamp(1, 4) as i32;
 
-    let vocals = || {
-        api.generate(
-            &job.vocals,
-            [&input[0], &input[1]],
-            job.target.vocal_index(),
-            threads,
-            &directory.join(VOCALS_WAV),
-        )
-        .context("人声分离失败")
-    };
-    let accompaniment = || {
-        api.generate(
-            &job.accompaniment,
-            [&input[0], &input[1]],
-            0,
-            threads,
-            &directory.join(ACCOMPANIMENT_WAV),
-        )
-        .context("伴奏分离失败")
-    };
-    if parallel {
-        std::thread::scope(|scope| {
-            let vocals = scope.spawn(vocals);
-            let accompaniment = scope.spawn(accompaniment);
-            let vocals = vocals.join();
-            let accompaniment = accompaniment.join();
-            vocals.map_err(|_| anyhow!("人声分离线程异常退出"))??;
-            accompaniment.map_err(|_| anyhow!("伴奏分离线程异常退出"))?
-        })
-    } else {
-        vocals()?;
-        accompaniment()
-    }
+    api.generate(
+        &job.vocals,
+        channels,
+        job.target.vocal_index(),
+        threads,
+        &directory.join(VOCALS_WAV),
+    )
+    .context("人声分离失败")?;
+    api.generate(
+        &job.accompaniment,
+        channels,
+        0,
+        threads,
+        &directory.join(ACCOMPANIMENT_WAV),
+    )
+    .context("伴奏分离失败")
 }
 
 fn decode(source: &Path, pcm_path: &Path) -> Result<[Vec<f32>; 2]> {
