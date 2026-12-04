@@ -55,7 +55,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 ## HUD、菜单栏与切页接续
 
 - `ad94b39` 修复锁定后解锁入口消失及歌词样式窗口的悬停样式崩溃。签名候选验证真实锁定、播放设置的解除锁定、歌词和高亮，以及样式控件和重置。旧包崩溃和一次带错探针的包都区分记录。最新有效 GUI 包为 [TFY-BGM-UX-Perf-Hud-Styles.app](../target/ux-perf/TFY-BGM-UX-Perf-Hud-Styles.app)。
-- 候选常规签名包实际操作了菜单栏开关和同配置第二次启动。系统诊断包记录到三轮 0→1→0 且创建时可见，经二进制身份核查属于基线。候选实例数和系统菜单命令待验收。
+- 候选常规签名包实际操作了菜单栏开关和同配置第二次启动。系统诊断包记录到三轮 0→1→0 且创建时可见，经二进制身份核查属于基线。之后在独立源码核验的候选包中，从设置实点三轮得到 0→1→0，创建时均可见。系统菜单命令待验收。
 - 先前用共享 Cargo 输出目录构建两个帧探针，二进制审计确认标记为候选的包也含基线源码。两个日志 `target/ux-perf/{fb,fc}/gui.log` 仅保留为同一基线的两次真实切页。无有效候选对照或首帧结论。对应普通签名内存候选已核对功能标记与无探针标记，内存配对仍有效。
 
 - 使用各自 Cargo 输出目录的签名基线与候选诊断包，在匿名库按 AB／BA 做五对独立进程启动。由进程内计时起点到首次 GPUI Render 中位数 338.5→329.6 ms，至下一显示回调 402.0→391.7 ms。首轮离散较大。十次 Metal 回调均返回 presentedTime 为 0。在 `target/ux-perf/metal-boot-verified` 保留十次日志、运行顺序和 `startup-frame-summary.json`。需以有有效呈现时间的测量补首帧与可操作时间。
@@ -66,7 +66,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 | --- | ---: |
 | 候选 App API | 1 |
 | 候选 GUI | 57 |
-| 候选 GUI 部分 | 13 |
+| 候选 GUI＋AppKit | 1 |
+| 候选 GUI 部分 | 12 |
 | 基线 GUI | 2 |
 | 基线 GUI 结构 | 1 |
 | 基线 GUI 部分 | 1 |
