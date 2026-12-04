@@ -454,6 +454,7 @@ pub struct Workspace {
     record_play_on_resume: bool,
     scheduler: Scheduler,
     last_tick: Instant,
+    last_poll_redraw: Instant,
     scheduler_now: Option<DateTime<Local>>,
     watcher: Option<LibraryWatcher>,
     watch_scanning: bool,
@@ -572,11 +573,18 @@ impl Workspace {
                             })
                         });
                         this.poll_wallpaper(cx);
+                        // The library only needs the bottom transport position. Keep playback
+                        // polling and lyric rendering at their usual cadence.
+                        let redraw_position = (this.playing || this.position != position)
+                            && (this.view != AppView::Library
+                                || this.now_playing_open
+                                || this.last_poll_redraw.elapsed() >= Duration::from_millis(80));
                         if prefs_error.is_some()
-                            || this.playing
-                            || this.position != position
-                            || was_playing
+                            || redraw_position
+                            || this.position < position
+                            || this.playing != was_playing
                             || was_loading
+                            || this.loading.is_some()
                             || second_elapsed
                             || outputs_changed
                             || api_changed
@@ -585,6 +593,7 @@ impl Workspace {
                             || model_download_changed
                             || sherpa_download_changed
                         {
+                            this.last_poll_redraw = Instant::now();
                             cx.notify();
                         }
                     })
@@ -745,6 +754,7 @@ impl Workspace {
             record_play_on_resume: false,
             scheduler: Scheduler::default(),
             last_tick: Instant::now(),
+            last_poll_redraw: Instant::now(),
             scheduler_now: None,
             watcher,
             watch_scanning: false,
