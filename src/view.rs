@@ -197,8 +197,13 @@ struct SegmentEditor {
     title: String,
     draft: Vec<SubtitleSegment>,
     selected: Option<usize>,
-    message: Option<String>,
+    message: Option<SegmentEditorMessage>,
     saving: bool,
+}
+
+enum SegmentEditorMessage {
+    InvalidFields,
+    Operation(String),
 }
 
 /// 节目单编辑草稿；节目名称与时间范围放在独立的 TextField 实体里，歌曲时间与列表平行。
@@ -395,6 +400,7 @@ pub struct Workspace {
     editing_subtitle: bool,
     subtitle_catalog: SubtitleCatalog,
     segment_fields: [Entity<TextField>; 3],
+    _observe_segment_fields: [Subscription; 3],
     song_scroll: gpui::UniformListScrollHandle,
     queue_scroll: gpui::UniformListScrollHandle,
     schedule_scroll: gpui::ScrollHandle,
@@ -504,6 +510,15 @@ impl Workspace {
         let dialog_field = cx.new(|cx| TextField::new(cx, "输入名称"));
         let segment_fields = ["开始时间（秒）", "结束时间（秒）", "字幕文本"]
             .map(|placeholder| cx.new(|cx| TextField::new(cx, placeholder)));
+        let observe_segment_fields = segment_fields.each_ref().map(|field| {
+            cx.observe(field, |this, _, cx| {
+                if this.subtitle_catalog.editor.as_ref().is_some_and(|editor| {
+                    matches!(editor.message, Some(SegmentEditorMessage::InvalidFields))
+                }) {
+                    cx.notify();
+                }
+            })
+        });
         let category_detail_field = cx.new(|cx| TextField::new(cx, "留空使用默认值"));
         let loop_start_field = cx.new(|cx| TextField::new(cx, "例如 12.5"));
         let loop_end_field = cx.new(|cx| TextField::new(cx, "例如 32.5"));
@@ -696,6 +711,7 @@ impl Workspace {
             editing_subtitle: false,
             subtitle_catalog: SubtitleCatalog::default(),
             segment_fields,
+            _observe_segment_fields: observe_segment_fields,
             song_scroll: Default::default(),
             queue_scroll: Default::default(),
             schedule_scroll: Default::default(),
@@ -6371,8 +6387,8 @@ impl Workspace {
                 editor.message = None;
                 true
             }
-            Err(error) => {
-                editor.message = Some(format!("第 {} 段 · {}", index + 1, error));
+            Err(_) => {
+                editor.message = Some(SegmentEditorMessage::InvalidFields);
                 cx.notify();
                 false
             }
@@ -6406,7 +6422,9 @@ impl Workspace {
             return;
         };
         if editor.draft.len() >= MAX_SUBTITLE_SEGMENTS {
-            editor.message = Some(format!("字幕最多包含 {MAX_SUBTITLE_SEGMENTS} 个分段"));
+            editor.message = Some(SegmentEditorMessage::Operation(format!(
+                "字幕最多包含 {MAX_SUBTITLE_SEGMENTS} 个分段"
+            )));
         } else {
             let start = editor.draft.iter().map(|line| line.end).fold(0.0, f64::max);
             editor.selected = Some(editor.draft.len());
@@ -6479,7 +6497,7 @@ impl Workspace {
                     Err(error) => {
                         if let Some(editor) = &mut this.subtitle_catalog.editor {
                             editor.saving = false;
-                            editor.message = Some(error);
+                            editor.message = Some(SegmentEditorMessage::Operation(error));
                         }
                     }
                 }
@@ -6556,6 +6574,19 @@ impl Workspace {
         let start = self.segment_fields[0].clone();
         let end = self.segment_fields[1].clone();
         let content = self.segment_fields[2].clone();
+        let message = match &editor.message {
+            Some(SegmentEditorMessage::InvalidFields) => editor.selected.and_then(|index| {
+                SubtitleSegment::from_fields(
+                    start.read(cx).text(),
+                    end.read(cx).text(),
+                    content.read(cx).text(),
+                )
+                .err()
+                .map(|error| format!("第 {} 段 · {error}", index + 1))
+            }),
+            Some(SegmentEditorMessage::Operation(message)) => Some(message.clone()),
+            None => None,
+        };
         let field = |label: &'static str, entity: Entity<TextField>| {
             div()
                 .flex()
@@ -6621,11 +6652,11 @@ impl Workspace {
                         .child(field("字幕文本", content).flex_1().min_w(px(0.))),
                 )
             })
-            .when_some(editor.message.clone(), |panel, message| {
+            .when_some(message, |panel, message| {
                 panel.child(
                     div()
                         .text_xs()
-                        .text_color(theme_color(MUTED))
+                        .text_color(theme_color(WARNING))
                         .child(message),
                 )
             })
