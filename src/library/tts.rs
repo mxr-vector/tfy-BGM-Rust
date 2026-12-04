@@ -25,7 +25,7 @@ pub use script::{Format, Segment, parse};
 pub use voices::{
     BuiltinReference, DEFAULT_KOKORO_SPEAKER, KokoroVoice, VoiceCategory, builtin_voices_root,
     kokoro_voice_label, kokoro_voices, list_builtin_voices, load_builtin_reference,
-    prepare_recorded_reference, valid_reference_text,
+    prepare_imported_reference, prepare_recorded_reference, valid_reference_text,
 };
 pub use wave::export;
 #[cfg(test)]

@@ -199,6 +199,23 @@ pub fn prepare_recorded_reference(rate: u32, mono: &[f32]) -> Result<tempfile::T
     normalize_reference_file(raw.path(), Some(15.1), MIN_RECORDED_REFERENCE_SAMPLES)
 }
 
+pub fn prepare_imported_reference(source: &Path) -> Result<tempfile::TempPath, String> {
+    if !source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(bgm_core::library::has_audio_extension)
+    {
+        return Err("参考音频格式须为 WAV、MP3、FLAC、OGG 或 M4A".into());
+    }
+    let source = source
+        .canonicalize()
+        .map_err(|error| format!("无法访问参考音频：{error}"))?;
+    if !source.is_file() {
+        return Err("请选择普通音频文件".into());
+    }
+    normalize_reference_file(&source, Some(15.1), MIN_RECORDED_REFERENCE_SAMPLES)
+}
+
 pub fn valid_reference_text(text: &str) -> bool {
     !text.is_empty() && text.chars().count() <= 1000 && !text.contains('\0')
 }
@@ -517,6 +534,50 @@ fn normalize_samples(samples: &mut [f32], rate: u32) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn imports_five_reference_formats_and_rejects_invalid_lengths() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let sample = |seconds: usize| -> Vec<f32> {
+            (0..REFERENCE_RATE as usize * seconds)
+                .map(|index| {
+                    (index as f32 * std::f32::consts::TAU * 440.0 / REFERENCE_RATE as f32).sin()
+                        * 0.3
+                })
+                .collect()
+        };
+        let wav = root.join("reference.wav");
+        super::wave::write(&wav, super::REFERENCE_RATE, &sample(6), false).unwrap();
+        let normalized = super::prepare_imported_reference(&wav).unwrap();
+        assert_eq!(
+            super::wave::reference(&normalized).unwrap().0,
+            super::REFERENCE_RATE
+        );
+        for seconds in [4, 16] {
+            let path = root.join(format!("{seconds}.wav"));
+            super::wave::write(&path, super::REFERENCE_RATE, &sample(seconds), false).unwrap();
+            assert!(super::prepare_imported_reference(&path).is_err());
+        }
+        let Some(ffmpeg) = super::ffmpeg_path() else {
+            return;
+        };
+        for ext in ["mp3", "flac", "ogg", "m4a"] {
+            let compressed = root.join(format!("reference.{ext}"));
+            let mut command = std::process::Command::new(&ffmpeg);
+            command.args(["-nostdin", "-v", "error", "-i"]).arg(&wav);
+            if ext == "ogg" {
+                command.args(["-ac", "2", "-c:a", "vorbis", "-strict", "experimental"]);
+            }
+            assert!(command.arg(&compressed).status().unwrap().success());
+            let original = std::fs::read(&compressed).unwrap();
+            let normalized = super::prepare_imported_reference(&compressed).unwrap();
+            let (rate, samples) = super::wave::reference(&normalized).unwrap();
+            assert_eq!(rate, super::REFERENCE_RATE);
+            assert!((80_000..=240_000).contains(&samples.len()));
+            assert_eq!(std::fs::read(compressed).unwrap(), original);
+        }
+    }
+
     use super::*;
 
     #[test]

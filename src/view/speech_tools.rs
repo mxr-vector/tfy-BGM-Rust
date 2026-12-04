@@ -30,7 +30,7 @@ enum DeliveryAction {
     Generate,
 }
 
-const RECORDING_PROMPT: &str = "心之所向，素履所往，生如逆旅，一苇以航。";
+const RECORDING_PROMPT: &str = "心之所向，素履以往，生如逆旅，一苇以航。";
 
 enum Completion {
     ModelFiles,
@@ -40,7 +40,10 @@ enum Completion {
         session: Arc<Session>,
         revision: u64,
     },
-    RecordedReference(tempfile::TempPath),
+    CustomReference {
+        file: tempfile::TempPath,
+        imported_name: Option<String>,
+    },
     BuiltinReference {
         voice: String,
         reference: BuiltinReference,
@@ -75,14 +78,15 @@ pub(super) struct SpeechTools {
     voice_filter: Entity<TextField>,
     speaker: i32,
     session: Option<Arc<Session>>,
-    use_mic_reference: bool,
+    use_custom_reference: bool,
     builtin_voices: Vec<String>,
     builtin_voice: String,
     builtin_reference: Option<BuiltinReference>,
     builtin_error: Option<String>,
     loading_builtin: bool,
     recording: Option<Recording>,
-    recorded_reference: Option<tempfile::TempPath>,
+    custom_reference: Option<tempfile::TempPath>,
+    imported_reference_name: Option<String>,
     reference_text: Entity<TextField>,
     output: Option<Arc<Output>>,
     preview: Option<AudioPreview>,
@@ -148,14 +152,15 @@ impl SpeechTools {
             voice_filter,
             speaker: DEFAULT_KOKORO_SPEAKER,
             session: None,
-            use_mic_reference: false,
+            use_custom_reference: false,
             builtin_voices,
             builtin_voice,
             builtin_reference: None,
             builtin_error: None,
             loading_builtin: false,
             recording: None,
-            recorded_reference: None,
+            custom_reference: None,
+            imported_reference_name: None,
             reference_text,
             output: None,
             preview: None,
@@ -245,7 +250,7 @@ impl Workspace {
         if page {
             self.speech_tools.sync_root(&self.library);
             if self.speech_tools.model.uses_reference()
-                && !self.speech_tools.use_mic_reference
+                && !self.speech_tools.use_custom_reference
                 && self.speech_tools.builtin_reference.is_none()
                 && self.speech_tools.builtin_error.is_none()
                 && !self.speech_tools.loading_builtin
@@ -296,7 +301,10 @@ impl Workspace {
                     self.start_speech_job(cx, "正在规范化参考录音", move |_| {
                         let path =
                             tts::prepare_recorded_reference(capture.rate.get(), &capture.mono)?;
-                        Ok(Completion::RecordedReference(path))
+                        Ok(Completion::CustomReference {
+                            file: path,
+                            imported_name: None,
+                        })
                     })
                 }
                 Err(error) => self.speech_tools.status = Some(error),
@@ -398,16 +406,22 @@ impl Workspace {
                             state.status = None;
                         }
                     }
-                    Ok(Completion::RecordedReference(path)) => {
+                    Ok(Completion::CustomReference {
+                        file,
+                        imported_name,
+                    }) if job.ensure_running().is_ok() => {
                         state.input_changed();
-                        state.recorded_reference = Some(path);
-                        state.use_mic_reference = true;
+                        state.custom_reference = Some(file);
+                        state.imported_reference_name = imported_name;
+                        state.use_custom_reference = true;
                         state
                             .reference_text
                             .update(cx, |field, cx| field.set_text("", cx));
-                        state.status = Some("参考录音已就绪，请填写对应逐字稿".into());
+                        state.status = Some("参考音频已就绪，请填写对应逐字稿".into());
                     }
-                    Ok(Completion::BuiltinReference { .. }) => {}
+                    Ok(
+                        Completion::CustomReference { .. } | Completion::BuiltinReference { .. },
+                    ) => {}
                     Err(error) => state.status = Some(error),
                 }
                 state.refresh_model();
@@ -557,18 +571,60 @@ impl Workspace {
         cx.notify();
     }
 
+    fn import_speech_reference(&mut self, cx: &mut Context<Self>) {
+        if self.microphone_active() || self.speech_tools.job.is_some() {
+            return;
+        }
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("导入参考音频".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(source) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.microphone_active()
+                    || this.speech_tools.job.is_some()
+                    || !this.speech_tools.model.uses_reference()
+                {
+                    return;
+                }
+                this.speech_tools.stop_preview();
+                this.start_speech_job(cx, "正在准备导入的参考音频", move |progress| {
+                    progress.ensure_running()?;
+                    let file = tts::prepare_imported_reference(&source)?;
+                    progress.ensure_running()?;
+                    let imported_name = source
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
+                    Ok(Completion::CustomReference {
+                        file,
+                        imported_name,
+                    })
+                });
+            });
+        })
+        .detach();
+    }
+
     fn speech_reference_blocker<'a>(&'a self, cx: &App) -> Option<&'a str> {
         let state = &self.speech_tools;
         if !state.model.uses_reference() {
             return None;
         }
-        if state.use_mic_reference {
-            if state.recorded_reference.is_none() {
-                return Some("请先录制 5–15 秒参考音色");
+        if state.use_custom_reference {
+            if state.custom_reference.is_none() {
+                return Some("请先录制或导入 5–15 秒参考音频");
             }
             let text = state.reference_text.read(cx).text().trim();
             if !tts::valid_reference_text(text) {
-                return Some("请填写与参考录音完全对应的逐字稿");
+                return Some("请填写与参考音频完全对应的逐字稿");
             }
             return None;
         }
@@ -586,7 +642,7 @@ impl Workspace {
             .as_deref()
             .is_none_or(|text| !tts::valid_reference_text(text.trim()))
         {
-            return Some("该内置音色缺少配套逐字稿，请改用麦克风录制");
+            return Some("该内置音色缺少配套逐字稿，请录制或导入参考音频");
         }
         None
     }
@@ -607,8 +663,8 @@ impl Workspace {
         };
         let speaker = state.speaker;
         let reference = if model.uses_reference() {
-            if state.use_mic_reference {
-                let path = state.recorded_reference.as_ref().map(|p| p.to_path_buf());
+            if state.use_custom_reference {
+                let path = state.custom_reference.as_ref().map(|p| p.to_path_buf());
                 let text = state.reference_text.read(cx).text().trim().to_owned();
                 path.map(|path| Reference { path, text })
             } else {
@@ -1261,7 +1317,7 @@ impl Workspace {
         let model = state.model;
         let sherpa_runtime_ready = state.sherpa_runtime_ready;
         let voice_name = if model.uses_reference() {
-            if state.use_mic_reference {
+            if state.use_custom_reference {
                 "麦克风录音".into()
             } else if state.builtin_voice.is_empty() {
                 "选择参考音色".into()
@@ -1799,7 +1855,7 @@ impl Workspace {
             .recording
             .as_ref()
             .map(|recording| recording.elapsed.load(Ordering::Relaxed));
-        let use_mic = state.use_mic_reference;
+        let use_custom = state.use_custom_reference;
         let builtin_voices = state.builtin_voices.clone();
         let selected_builtin = state.builtin_voice.clone();
         let builtin_ref_path = state
@@ -1811,16 +1867,17 @@ impl Workspace {
             .as_ref()
             .and_then(|item| item.text.clone());
         let builtin_error = state.builtin_error.clone();
-        let recorded = state
-            .recorded_reference
+        let custom = state
+            .custom_reference
             .as_ref()
             .map(|path| path.to_path_buf());
+        let imported_name = state.imported_reference_name.clone();
         let field = state.reference_text.clone();
         let busy = state.job.is_some();
 
         let mut panel = tool_panel().child(tool_header(
             "参考音色",
-            "选择应用内置参考音色，或用麦克风录制 5–15 秒人声并填写逐字稿。",
+            "选择内置音色，或录制及导入 5–15 秒人声并填写逐字稿。",
         ));
 
         if let Some(elapsed) = elapsed {
@@ -1875,13 +1932,13 @@ impl Workspace {
             panel = panel.child(div().flex().items_center().child(
                 super::controls::segmented_control(
                     "ref-mode",
-                    &[(false, "内置音色"), (true, "麦克风录制")],
-                    use_mic,
+                    &[(false, "内置音色"), (true, "录制或导入")],
+                    use_custom,
                     self.keyboard_focus_visible,
                     cx,
                     |this, mic, _, cx| {
-                        if this.speech_tools.use_mic_reference != mic {
-                            this.speech_tools.use_mic_reference = mic;
+                        if this.speech_tools.use_custom_reference != mic {
+                            this.speech_tools.use_custom_reference = mic;
                             this.speech_tools.input_changed();
                         }
                         cx.notify();
@@ -1889,7 +1946,7 @@ impl Workspace {
                 ),
             ));
 
-            if !use_mic {
+            if !use_custom {
                 let chips = builtin_voices.into_iter().map(|voice| {
                     let active = voice == selected_builtin;
                     let label = voice.strip_suffix(".wav").unwrap_or(&voice).to_owned();
@@ -1983,24 +2040,31 @@ impl Workspace {
                             .child(self.hero_button(
                                 "record-tts-reference",
                                 "audio-lines",
-                                if recorded.is_some() {
-                                    "重新录制"
-                                } else {
-                                    "开始录制"
-                                },
-                                recorded.is_none(),
+                                "录制参考音频",
+                                custom.is_none(),
                                 cx,
                                 |this, _, cx| this.start_speech_recording(cx),
                             ))
-                            .when_some(recorded, |row, path| {
+                            .child(self.tiny_button(
+                                "导入参考音频…",
+                                "import-tts-reference",
+                                cx,
+                                |this, _, cx| this.import_speech_reference(cx),
+                            ))
+                            .when_some(custom, |row, path| {
                                 row.child(self.tiny_button(
-                                    "试听录音",
+                                    "试听参考音频",
                                     "play-tts-reference",
                                     cx,
                                     move |this, _, cx| this.preview_speech(path.clone(), cx),
                                 ))
                             }),
                     )
+                    .when_some(imported_name, |panel, name| {
+                        panel.child(tool_message(format!(
+                            "已导入 {name}，请填写音频中的逐字稿。"
+                        )))
+                    })
                     .child(super::audio_tools::tool_text_input(field));
             }
         }
