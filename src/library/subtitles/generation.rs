@@ -28,8 +28,8 @@ impl Stage {
     pub fn label(self) -> String {
         match self {
             Self::Separating => "正在分离人声与伴奏…".into(),
-            Self::Normalizing => "正在将人声转换为 16 kHz 单声道…".into(),
-            Self::Transcribing { total: 0, .. } => "正在识别人声…".into(),
+            Self::Normalizing => "正在将识别音频转换为 16 kHz 单声道…".into(),
+            Self::Transcribing { total: 0, .. } => "正在识别音频…".into(),
             Self::Transcribing { current, total } => format!("正在识别第 {current}/{total} 段…"),
             Self::Saving => "正在保存字幕…".into(),
         }
@@ -37,40 +37,48 @@ impl Stage {
 }
 
 pub struct Generated {
-    separated: separation::Prepared,
+    artifacts: separation::Prepared,
     subtitles: PendingSubtitle,
 }
 
 impl Generated {
     pub fn publish(self, song: &Song) -> Result<usize> {
         let count = self.subtitles.segments.len();
-        self.separated.publish_subtitle(song, self.subtitles)?;
+        self.artifacts.publish_subtitle(song, self.subtitles)?;
         Ok(count)
     }
 }
 
 pub fn generate(
-    request: separation::Request,
+    directory: PathBuf,
+    request: Option<separation::Request>,
     song: Song,
     session: &AsrSession,
     progress: impl Fn(Stage),
 ) -> Result<Generated> {
-    let directory = request.subtitles.clone();
     let snapshot = current_record(&directory, &song.key)?;
     ensure!(
         bgm_core::library::has_audio_extension(&song.file_name),
         "该音频格式不支持字幕生成"
     );
     let ffmpeg = bgm_core::loudness::ffmpeg_path().context("字幕生成需要 FFmpeg")?;
-    progress(Stage::Separating);
-    let separated = request.generate()?;
-    let segments = transcribe(&ffmpeg, &separated.staged_vocals(), &progress, |wav| {
+    let (artifacts, audio) = if let Some(request) = request {
+        progress(Stage::Separating);
+        let prepared = request.generate()?;
+        let vocals = prepared.staged_vocals();
+        (prepared, vocals)
+    } else {
+        let audio = PathBuf::from(&song.path);
+        let prepared = separation::Prepared::new(directory, song.key.clone(), &audio)?;
+        (prepared, audio)
+    };
+    let segments = transcribe(&ffmpeg, &audio, &progress, |wav| {
         session.transcribe_with_progress(wav, |current, total| {
             progress(Stage::Transcribing { current, total });
         })
     })?;
     Ok(Generated {
-        separated,
+        artifacts,
         subtitles: PendingSubtitle {
             key: song.key,
             snapshot,
@@ -81,7 +89,7 @@ pub fn generate(
 
 fn transcribe(
     ffmpeg: &Path,
-    vocals: &Path,
+    audio: &Path,
     progress: impl Fn(Stage),
     recognize: impl FnOnce(PathBuf) -> std::result::Result<Vec<SubtitleSegment>, String>,
 ) -> Result<Vec<SubtitleSegment>> {
@@ -89,10 +97,18 @@ fn transcribe(
     let normalized = tempfile::Builder::new()
         .prefix(".subtitle-")
         .suffix(".wav")
-        .tempfile_in(vocals.parent().context("找不到人声暂存目录")?)?;
+        .tempfile()?;
     let output = Command::new(ffmpeg)
-        .args(["-nostdin", "-y", "-v", "error", "-i"])
-        .arg(vocals)
+        .args([
+            "-nostdin",
+            "-y",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+        ])
+        .arg(audio)
         .args([
             "-map",
             "0:a:0",
@@ -108,10 +124,10 @@ fn transcribe(
         .arg(normalized.path())
         .stdout(Stdio::null())
         .output()
-        .context("无法启动 FFmpeg 归一化人声")?;
+        .context("无法启动 FFmpeg 转换识别音频")?;
     ensure!(
         output.status.success() && normalized.as_file().metadata()?.len() > 44,
-        "人声归一化失败：{}",
+        "识别音频转换失败：{}",
         String::from_utf8_lossy(&output.stderr).trim()
     );
     progress(Stage::Transcribing {
@@ -149,8 +165,7 @@ impl PendingSubtitle {
         staging: &Path,
         destination: &Path,
         song: &Song,
-        model_name: &str,
-        accompaniment_model_name: &str,
+        models: Option<(&str, &str)>,
     ) -> Result<StagedSubtitle> {
         ensure!(song.key == self.key, "曲目已变更，请重新生成字幕");
         ensure!(
@@ -179,7 +194,7 @@ impl PendingSubtitle {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        let json = json!({
+        let mut json = json!({
             "key": self.key,
             "title": song.title,
             "fileName": song.file_name,
@@ -189,14 +204,18 @@ impl PendingSubtitle {
             "segments": self.segments,
             "srt": srt,
             "lrc": lrc,
-            "separationModelName": model_name,
-            "accompanimentModelName": accompaniment_model_name,
-            "accompanimentKind": "伴奏",
-            "vocalsPath": destination.join("vocals.wav"),
-            "accompanimentPath": destination.join("accompaniment.wav"),
             "srtPath": destination.join("subtitles.srt"),
             "lrcPath": destination.join("subtitles.lrc"),
         });
+        if let Some((model_name, accompaniment_model_name)) = models {
+            json["separationModelName"] = json!(model_name);
+            json["accompanimentModelName"] = json!(accompaniment_model_name);
+            json["accompanimentKind"] = json!("伴奏");
+            json["vocalsPath"] = json!(destination.join("vocals.wav"));
+            json["accompanimentPath"] = json!(destination.join("accompaniment.wav"));
+        } else {
+            json["subtitleOnly"] = json!(true);
+        }
         let file = tempfile::NamedTempFile::new_in(directory)?;
         serde_json::to_writer_pretty(&file, &json)?;
         file.as_file().sync_all()?;
@@ -298,6 +317,78 @@ mod tests {
     }
 
     #[test]
+    fn direct_subtitles_replace_stems_and_remain_editable_after_rename() {
+        let config = tempfile::tempdir().unwrap();
+        let subtitles = config.path().join("subtitles");
+        let audio = config.path().join("source.wav");
+        fs::write(&audio, b"source audio").unwrap();
+        fs::create_dir(&subtitles).unwrap();
+        let mut song = Song {
+            key: "epic/source".into(),
+            title: "测试口播".into(),
+            file_name: "source.wav".into(),
+            category: "epic".into(),
+            path: audio.to_string_lossy().into_owned(),
+            artist: None,
+            album: None,
+            genre: None,
+            duration_ms: Some(2000),
+        };
+        let old_key = song.key.clone();
+        let output = config
+            .path()
+            .join("separations")
+            .join(separation_stem(&song.key));
+        fs::create_dir_all(&output).unwrap();
+        fs::write(output.join("vocals.wav"), b"previous vocals").unwrap();
+        fs::write(output.join("accompaniment.wav"), b"previous accompaniment").unwrap();
+        fs::write(
+            output.join("separation.json"),
+            json!({"key":song.key}).to_string(),
+        )
+        .unwrap();
+        let line = SubtitleSegment {
+            start: 0.25,
+            end: 1.25,
+            text: "测试字幕".into(),
+        };
+        let generated = Generated {
+            artifacts: separation::Prepared::new(subtitles.clone(), song.key.clone(), &audio)
+                .unwrap(),
+            subtitles: PendingSubtitle {
+                key: song.key.clone(),
+                snapshot: current_record(&subtitles, &song.key).unwrap(),
+                segments: vec![line.clone()],
+            },
+        };
+        assert_eq!(generated.publish(&song).unwrap(), 1);
+        assert!(!output.join("vocals.wav").exists());
+        assert!(!output.join("accompaniment.wav").exists());
+        assert!(
+            separation::result_document(&subtitles, &song.key)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(fs::read(&audio).unwrap(), b"source audio");
+
+        song.key = "epic/renamed".into();
+        song.title = "已改名".into();
+        super::super::migrate_subtitle(&subtitles, &old_key, &song).unwrap();
+        assert!(!output.exists());
+        let edit = SubtitleEdit::open(&subtitles, &song.key).unwrap();
+        assert_eq!(edit.segments(), &[line.clone()]);
+        let srt = edit
+            .delivery_path(super::super::SubtitleDelivery::Text(SubtitleFormat::Srt))
+            .unwrap();
+        let revised = SubtitleSegment {
+            text: "编辑后的字幕".into(),
+            ..line
+        };
+        edit.save_segments(vec![revised]).unwrap();
+        assert!(fs::read_to_string(srt).unwrap().contains("编辑后的字幕"));
+    }
+
+    #[test]
     fn generated_records_round_trip_and_keep_later_edits() {
         let config = tempfile::tempdir().unwrap();
         let subtitles = config.path().join("subtitles");
@@ -326,7 +417,13 @@ mod tests {
             segments: vec![line.clone()],
         };
         prepare()
-            .stage(&subtitles, &staging, &staging, &song, "UVR", "Inst HQ 3")
+            .stage(
+                &subtitles,
+                &staging,
+                &staging,
+                &song,
+                Some(("UVR", "Inst HQ 3")),
+            )
             .unwrap()
             .publish()
             .unwrap();
@@ -363,7 +460,13 @@ mod tests {
         edited.text = "手动修改".into();
         editor.save_segments(vec![edited.clone()]).unwrap();
         let original = fs::read(&path).unwrap();
-        let attempted = stale.stage(&subtitles, &staging, &staging, &song, "UVR", "Inst HQ 3");
+        let attempted = stale.stage(
+            &subtitles,
+            &staging,
+            &staging,
+            &song,
+            Some(("UVR", "Inst HQ 3")),
+        );
         assert!(attempted.is_err());
         assert_eq!(fs::read(path).unwrap(), original);
         assert_eq!(

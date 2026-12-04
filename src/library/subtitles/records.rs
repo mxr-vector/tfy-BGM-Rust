@@ -18,6 +18,8 @@ pub struct SubtitleSummary {
     pub key: String,
     pub title: Option<String>,
     pub created_at_ms: u64,
+    #[serde(default)]
+    pub subtitle_only: bool,
     updated_at_ms: Option<u64>,
 }
 

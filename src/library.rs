@@ -43,6 +43,7 @@ pub use asr::{
 };
 pub use export::Exporter;
 pub(crate) use subtitles::generation as subtitle_generation;
+pub(crate) use subtitles::media::SubtitleMedia;
 pub use subtitles::{
     MAX_SUBTITLE_SEGMENTS, SeparatedAudio, SubtitleDelivery, SubtitleEdit, SubtitleFormat,
     SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle, list_subtitles,
@@ -1069,6 +1070,59 @@ impl Library {
             removed: Vec::new(),
             report: Some(report),
         }
+    }
+
+    pub fn import_subtitle_media(
+        &mut self,
+        folder_id: &str,
+        category: &str,
+        media: SubtitleMedia,
+    ) -> (Mutation, Vec<String>) {
+        let previous: HashSet<_> = self
+            .snapshot
+            .songs
+            .iter()
+            .map(|song| song.key.clone())
+            .collect();
+        let mut mutation = if media.files.is_empty() {
+            Mutation {
+                message: String::new(),
+                changes: Vec::new(),
+                removed: Vec::new(),
+                report: Some(bgm_core::BatchReport::default()),
+            }
+        } else {
+            self.import_to_folder(folder_id, category, &media.files)
+        };
+        if let Some(report) = &mut mutation.report {
+            report.total += media.failures.len();
+            report.failed += media.failures.len();
+            report.messages.extend(media.failures.iter().cloned());
+            report.failures.extend(media.failures);
+            mutation.message = format_report(report);
+        }
+        let added = if mutation
+            .report
+            .as_ref()
+            .is_some_and(|report| report.succeeded > 0)
+        {
+            self.snapshot
+                .songs
+                .iter()
+                .filter(|song| {
+                    song.category == category
+                        && !previous.contains(&song.key)
+                        && self
+                            .song_folders
+                            .get(&song.key)
+                            .is_some_and(|id| id == folder_id)
+                })
+                .map(|song| song.key.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (mutation, added)
     }
 
     pub fn update_track(
@@ -3342,7 +3396,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_v4_preferences_preserve_authoritative_fields_and_migrate_v1() {
+    fn shared_preferences_preserve_authoritative_fields_and_migrate_v1() {
         let directory = tempfile::tempdir().unwrap();
         let config = directory.path().join("config");
         let music = directory.path().join("music");
@@ -3366,6 +3420,7 @@ mod tests {
         assert_eq!(library.prefs.ui_font, "PingFang SC");
         assert!(library.prefs.export_scene.is_empty());
         assert_eq!(library.prefs.version, bgm_core::prefs::PREFS_VERSION);
+        assert!(library.prefs.subtitle_separation_enabled);
         library
             .update_playback_settings(|prefs| {
                 prefs.library_dir = None;
@@ -3373,6 +3428,7 @@ mod tests {
                 prefs.last_asr_model = None;
                 prefs.desktop_lyrics_enabled = false;
                 prefs.crossfade_seconds = 3.5;
+                prefs.subtitle_separation_enabled = false;
             })
             .unwrap();
         let (canonical, warning) = Prefs::load(&saved);
@@ -3386,7 +3442,8 @@ mod tests {
             serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
         let shared: Map<String, Value> =
             serde_json::from_value(serde_json::to_value(&canonical).unwrap()).unwrap();
-        assert_eq!(shared.len(), 37);
+        assert_eq!(shared.len(), 38);
+        assert_eq!(fields["subtitleSeparationEnabled"], false);
         assert!(
             shared
                 .iter()
@@ -4038,6 +4095,71 @@ mod tests {
         );
         assert!(!wrong.exists());
     }
+    #[test]
+    fn subtitle_media_import_preserves_sources_and_reports_partial_success() {
+        let Some(ffmpeg) = bgm_core::loudness::ffmpeg_path() else {
+            return;
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let music = fixture.path().join("music");
+        fs::create_dir(&music).unwrap();
+        let wav = fixture.path().join("spoken.wav");
+        let video = fixture.path().join("clip.mp4");
+        let invalid = fixture.path().join("silent.mp4");
+        let tone = "sine=frequency=440:sample_rate=48000:duration=0.2";
+        assert!(
+            std::process::Command::new(&ffmpeg)
+                .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", tone])
+                .arg(&wav)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            std::process::Command::new(&ffmpeg)
+                .args([
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=size=32x32:duration=0.2",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    tone,
+                    "-c:v",
+                    "mpeg4",
+                    "-c:a",
+                    "aac"
+                ])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(&invalid, b"invalid container").unwrap();
+        let original = fs::read(&video).unwrap();
+        let mut library = Library::open_in(fixture.path().join("config"), |_| {
+            (music.clone(), LibrarySource::External, Vec::new())
+        });
+        let folder_id = library.folders()[0].id.clone();
+        let media = SubtitleMedia::prepare(vec![wav.clone(), video.clone(), invalid.clone()]);
+        let (mutation, keys) = library.import_subtitle_media(&folder_id, "epic", media);
+        let report = mutation.report.unwrap();
+        assert_eq!((report.total, report.succeeded, report.failed), (3, 2, 1));
+        assert!(report.failures[0].contains("silent.mp4"));
+        assert_eq!(keys, ["epic/clip", "epic/spoken"]);
+        assert_eq!(
+            fs::read(music.join("epic/spoken.wav")).unwrap(),
+            fs::read(wav).unwrap()
+        );
+        assert!(fs::metadata(music.join("epic/clip.m4a")).unwrap().len() > 44);
+        assert_eq!(fs::read(video).unwrap(), original);
+        assert_eq!(fs::read(invalid).unwrap(), b"invalid container");
+    }
+
     #[test]
     fn imports_scans_and_updates_metadata_across_five_formats() {
         let Some(ffmpeg) = bgm_core::loudness::ffmpeg_path() else {

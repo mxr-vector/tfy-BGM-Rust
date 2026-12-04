@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use tempfile::NamedTempFile;
 
 pub(crate) mod generation;
+pub(crate) mod media;
 mod records;
 pub(crate) use records::delete_subtitle_if_present;
 mod text;

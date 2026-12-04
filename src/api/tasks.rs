@@ -70,7 +70,7 @@ pub enum Job {
 
 pub struct AudioJob {
     pub key: String,
-    pub model: String,
+    pub model: Option<String>,
     pub target: Option<Target>,
     pub captions: bool,
 }
@@ -142,7 +142,16 @@ impl Operation {
             } else {
                 ("model", "target")
             };
-            let model = property(model_field).ok_or_else(|| bad(model_field))?;
+            let separate = !captions || body["separate"].as_bool().unwrap_or(true);
+            let model = if separate {
+                Some(
+                    property(model_field)
+                        .ok_or_else(|| bad(model_field))?
+                        .to_owned(),
+                )
+            } else {
+                None
+            };
             let target = match property(target_field) {
                 None => None,
                 Some("vocals") => Some(Target::Vocals),
@@ -151,7 +160,7 @@ impl Operation {
             };
             Ok(Self::SubmitAudio(AudioJob {
                 key: key.into(),
-                model: model.into(),
+                model,
                 target,
                 captions,
             }))

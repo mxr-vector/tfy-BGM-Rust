@@ -31,35 +31,23 @@ pub struct Request {
 
 impl Request {
     pub fn generate(self) -> Result<Prepared> {
-        let fingerprint = Fingerprint::read(&self.source)?;
+        let mut prepared = Prepared::new(self.subtitles, self.key, &self.source)?;
         let executable = std::env::current_exe()?;
         let runtime = sherpa::runtime_library(&executable).map_err(anyhow::Error::msg)?;
-        let base = self.subtitles.with_file_name("separations");
-        fs::create_dir_all(&base).context("无法创建分离产物目录")?;
-        ensure!(
-            fs::symlink_metadata(&base)?.is_dir(),
-            "分离产物根目录必须是普通目录"
-        );
-        let scratch = Builder::new()
-            .prefix(".separation-")
-            .suffix(".part")
-            .tempdir_in(base)?;
-        let staging = scratch.path().join("stems");
-        fs::create_dir(&staging)?;
         let id = self.model.id.clone();
         let name = self.model.name.clone();
-        let vocals = self.model.resolve(scratch.path())?;
+        let vocals = self.model.resolve(prepared.scratch.path())?;
         let engine = vocals.label();
         let job = worker::Job {
-            source: fingerprint.path.clone(),
+            source: prepared.fingerprint.path.clone(),
             runtime,
             vocals,
             target: self.target,
             accompaniment: models::Engine::Uvr(self.accompaniment),
         };
-        let job_path = staging.join(worker::JOB_FILE);
+        let job_path = prepared.staging.join(worker::JOB_FILE);
         serde_json::to_writer(File::create(&job_path)?, &job)?;
-        let log = scratch.path().join("worker.log");
+        let log = prepared.scratch.path().join("worker.log");
         let status = Command::new(executable)
             .arg(WORKER_FLAG)
             .arg(&job_path)
@@ -68,7 +56,7 @@ impl Request {
             .stderr(File::create(&log)?)
             .status()
             .context("无法启动人声分离子进程")?;
-        let result_path = staging.join(worker::RESULT_FILE);
+        let result_path = prepared.staging.join(worker::RESULT_FILE);
         let result = File::open(&result_path)
             .ok()
             .and_then(|file| serde_json::from_reader::<_, Result<(), String>>(file).ok());
@@ -82,20 +70,16 @@ impl Request {
         );
         fs::remove_file(&job_path)?;
         fs::remove_file(&result_path)?;
-        let sample_rate = worker::verify_wave(&staging.join(VOCALS_WAV))?;
-        worker::verify_wave(&staging.join(ACCOMPANIMENT_WAV))?;
-        Ok(Prepared {
-            subtitles: self.subtitles,
-            key: self.key,
-            fingerprint,
-            _scratch: scratch,
-            staging,
+        let sample_rate = worker::verify_wave(&prepared.staging.join(VOCALS_WAV))?;
+        worker::verify_wave(&prepared.staging.join(ACCOMPANIMENT_WAV))?;
+        prepared.stems = Some(Stems {
             model_id: id,
             model_name: name,
             engine,
             sample_rate,
             target: self.target,
-        })
+        });
+        Ok(prepared)
     }
 }
 
@@ -103,8 +87,12 @@ pub struct Prepared {
     subtitles: PathBuf,
     key: String,
     fingerprint: Fingerprint,
-    _scratch: TempDir,
+    scratch: TempDir,
     staging: PathBuf,
+    stems: Option<Stems>,
+}
+
+struct Stems {
     model_id: String,
     model_name: String,
     engine: &'static str,
@@ -113,6 +101,30 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    pub(super) fn new(subtitles: PathBuf, key: String, source: &Path) -> Result<Self> {
+        let fingerprint = Fingerprint::read(source)?;
+        let base = subtitles.with_file_name("separations");
+        fs::create_dir_all(&base).context("无法创建分离产物目录")?;
+        ensure!(
+            fs::symlink_metadata(&base)?.is_dir(),
+            "分离产物根目录必须是普通目录"
+        );
+        let scratch = Builder::new()
+            .prefix(".separation-")
+            .suffix(".part")
+            .tempdir_in(base)?;
+        let staging = scratch.path().join("stems");
+        fs::create_dir(&staging)?;
+        Ok(Self {
+            subtitles,
+            key,
+            fingerprint,
+            scratch,
+            staging,
+            stems: None,
+        })
+    }
+
     pub fn staged_vocals(&self) -> PathBuf {
         self.staging.join(VOCALS_WAV)
     }
@@ -139,7 +151,7 @@ impl Prepared {
             .map_err(anyhow::Error::msg)?;
         ensure!(
             Fingerprint::read(current_source)? == self.fingerprint,
-            "源音频已经更改，请重新分离"
+            "源音频已经更改，请重新处理"
         );
         let previous = subtitles::verified_separation_directory(&self.subtitles, &self.key)
             .map_err(anyhow::Error::msg)?;
@@ -173,30 +185,39 @@ impl Prepared {
                     &self.staging,
                     &dest,
                     song,
-                    &self.model_name,
-                    models::ACCOMPANIMENT,
+                    self.stems
+                        .as_ref()
+                        .map(|stems| (stems.model_name.as_str(), models::ACCOMPANIMENT)),
                 )
             })
             .transpose()?;
-        let record = Record {
-            key: &self.key,
-            model_id: &self.model_id,
-            model_name: &self.model_name,
-            engine: self.engine,
-            target: self.target,
-            accompaniment_model_name: models::ACCOMPANIMENT,
-            vocals_path: dest.join(VOCALS_WAV),
-            accompaniment_path: dest.join(ACCOMPANIMENT_WAV),
-            accompaniment_kind: "伴奏",
-            sample_rate: self.sample_rate,
-            source_path: current_source,
-            created_at_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
-        };
         let manifest = File::create(self.staging.join("separation.json"))?;
-        serde_json::to_writer_pretty(&manifest, &record)?;
+        if let Some(stems) = &self.stems {
+            let record = Record {
+                key: &self.key,
+                model_id: &stems.model_id,
+                model_name: &stems.model_name,
+                engine: stems.engine,
+                target: stems.target,
+                accompaniment_model_name: models::ACCOMPANIMENT,
+                vocals_path: dest.join(VOCALS_WAV),
+                accompaniment_path: dest.join(ACCOMPANIMENT_WAV),
+                accompaniment_kind: "伴奏",
+                sample_rate: stems.sample_rate,
+                source_path: current_source,
+                created_at_ms: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64,
+            };
+            serde_json::to_writer_pretty(&manifest, &record)?;
+        } else {
+            ensure!(subtitle.is_some(), "没有可发布的字幕");
+            serde_json::to_writer_pretty(
+                &manifest,
+                &serde_json::json!({"key": self.key, "subtitleOnly": true}),
+            )?;
+        }
         manifest.sync_all()?;
         if previous.is_some() {
             replace_directory(&self.staging, &dest)?;
@@ -212,7 +233,7 @@ impl Prepared {
                 fs::rename(&dest, &self.staging).map_err(anyhow::Error::from)
             };
             if let Err(rollback) = rollback {
-                let retained = self._scratch.keep();
+                let retained = self.scratch.keep();
                 return Err(anyhow!(
                     "{error:#}，无法恢复分离产物：{rollback:#}。暂存目录：{}",
                     retained.display()
@@ -338,6 +359,13 @@ pub(crate) fn result_document(
     let Some((directory, record)) = subtitles::separation_record(directory, key)? else {
         return Ok(None);
     };
+    if record
+        .get("subtitleOnly")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        return Ok(None);
+    }
     let files = [
         ("vocals", "vocalsPath", VOCALS_WAV),
         ("accompaniment", "accompanimentPath", ACCOMPANIMENT_WAV),
@@ -378,13 +406,15 @@ mod tests {
                 subtitles: subtitles.clone(),
                 key: "music/track.mp3".into(),
                 fingerprint: Fingerprint::read(&source).unwrap(),
-                _scratch: scratch,
+                scratch,
                 staging,
-                model_id: model.into(),
-                model_name: model.into(),
-                engine: "UVR MDX-Net",
-                sample_rate: 44_100,
-                target: Target::Vocals,
+                stems: Some(Stems {
+                    model_id: model.into(),
+                    model_name: model.into(),
+                    engine: "UVR MDX-Net",
+                    sample_rate: 44_100,
+                    target: Target::Vocals,
+                }),
             }
         };
 
