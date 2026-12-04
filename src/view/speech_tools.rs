@@ -9,8 +9,8 @@ use gpui::ScrollHandle;
 
 use crate::audio::AudioPreview;
 use crate::library::tts::{
-    self, BuiltinReference, DEFAULT_KOKORO_SPEAKER, Family, Format, KokoroVoice, Model, Output,
-    Progress, Reference, Segment, Session, VoiceCategory,
+    self, BuiltinReference, DEFAULT_VOICE, Family, Format, Model, Output, Progress, Reference,
+    Segment, Session, Voice, VoiceCategory,
 };
 use crate::microphone::Recording;
 
@@ -73,10 +73,12 @@ pub(super) struct SpeechTools {
     output_revision: u64,
     observed_reference_text: String,
     editing: bool,
-    kokoro_voices: Vec<KokoroVoice>,
+    edge_voices: Vec<Voice>,
+    edge_voices_online: Option<bool>,
+    loading_edge_voices: bool,
     voice_category: VoiceCategory,
     voice_filter: Entity<TextField>,
-    speaker: i32,
+    edge_voice: String,
     session: Option<Arc<Session>>,
     use_custom_reference: bool,
     builtin_voices: Vec<String>,
@@ -106,8 +108,8 @@ impl SpeechTools {
     pub(super) fn new(library: &Library, cx: &mut Context<Workspace>) -> Self {
         let models_root = library.asr_model_preferences().root();
         let model = Model::default();
-        let voice_filter = cx.new(|cx| TextField::new(cx, "搜索说话人编号或名称"));
-        let reference_text = cx.new(|cx| TextField::new(cx, "输入与录音完全对应的逐字稿"));
+        let voice_filter = cx.new(|cx| TextField::new(cx, "搜索语言、地区或音色名称"));
+        let reference_text = cx.new(|cx| TextField::new(cx, "输入与参考音频完全对应的逐字稿"));
         let _observe_voice_filter = cx.observe(&voice_filter, |this, _, cx| {
             this.speech_tools.voice_count = 18;
             cx.notify();
@@ -147,10 +149,12 @@ impl SpeechTools {
             output_revision: 0,
             observed_reference_text: String::new(),
             editing: false,
-            kokoro_voices: tts::kokoro_voices(),
+            edge_voices: tts::fallback_voices(),
+            edge_voices_online: None,
+            loading_edge_voices: false,
             voice_category: VoiceCategory::All,
             voice_filter,
-            speaker: DEFAULT_KOKORO_SPEAKER,
+            edge_voice: DEFAULT_VOICE.into(),
             session: None,
             use_custom_reference: false,
             builtin_voices,
@@ -613,6 +617,27 @@ impl Workspace {
         .detach();
     }
 
+    fn refresh_edge_voices(&mut self, cx: &mut Context<Self>) {
+        if self.speech_tools.loading_edge_voices {
+            return;
+        }
+        self.speech_tools.loading_edge_voices = true;
+        cx.spawn(async move |this, cx| {
+            let catalog = cx
+                .background_executor()
+                .spawn(async { tts::voice_catalog() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let state = &mut this.speech_tools;
+                state.loading_edge_voices = false;
+                state.edge_voices_online = Some(catalog.online);
+                state.edge_voices = catalog.voices;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn speech_reference_blocker<'a>(&'a self, cx: &App) -> Option<&'a str> {
         let state = &self.speech_tools;
         if !state.model.uses_reference() {
@@ -661,7 +686,7 @@ impl Workspace {
         let Some(Ok(script)) = &state.script else {
             return;
         };
-        let speaker = state.speaker;
+        let voice = state.edge_voice.clone();
         let reference = if model.uses_reference() {
             if state.use_custom_reference {
                 let path = state.custom_reference.as_ref().map(|p| p.to_path_buf());
@@ -685,7 +710,11 @@ impl Workspace {
                 match session.filter(|session| session.model == model && session.running()) {
                     Some(session) => session,
                     None => {
-                        progress.set("正在加载语音模型");
+                        progress.set(if model == Model::Edge {
+                            "正在连接 Edge 在线朗读"
+                        } else {
+                            "正在加载语音模型"
+                        });
                         Arc::new(
                             Session::load(model, &root, progress)
                                 .map_err(|error| format!("无法加载语音模型：{error}"))?,
@@ -693,7 +722,7 @@ impl Workspace {
                     }
                 };
             let output = session
-                .synthesize(script, speaker, reference, progress)
+                .synthesize(script, &voice, reference, progress)
                 .map_err(|error| format!("生成语音失败：{error}"))?;
             Ok(Completion::Generated {
                 output,
@@ -885,13 +914,18 @@ impl Workspace {
         let state = &self.speech_tools;
         let model_ready = state.model_check.is_ok();
         let show_runtime = state.model == Model::CosyVoice3;
-        let show_sherpa_runtime = !show_runtime;
+        let show_sherpa_runtime = model.needs_sherpa();
         let sherpa_ready = state.sherpa_runtime_ready;
         let sherpa_install = self.sherpa_install_status();
         let runtime_ready = state.cosyvoice_runtime_ready;
         let source_open = state.source_open;
         let source_field = state.source.clone();
         let (model_badge, model_badge_accent, model_status) = match &state.model_check {
+            Ok(()) if model == Model::Edge => (
+                "在线".into(),
+                true,
+                "通过 Microsoft Edge 在线朗读，无需下载模型。".into(),
+            ),
             Ok(()) if loaded => (
                 format!(
                     "CPU · {} Hz",
@@ -983,7 +1017,7 @@ impl Workspace {
                             }),
                     )
             })
-            .when(!busy, |panel| {
+            .when(!busy && model != Model::Edge, |panel| {
                 panel
                     .child(div().flex().gap_2().flex_wrap().children(variants))
                     .child(
@@ -1318,7 +1352,10 @@ impl Workspace {
         let sherpa_runtime_ready = state.sherpa_runtime_ready;
         let voice_name = if model.uses_reference() {
             if state.use_custom_reference {
-                "麦克风录音".into()
+                state
+                    .imported_reference_name
+                    .clone()
+                    .unwrap_or_else(|| "参考录音".into())
             } else if state.builtin_voice.is_empty() {
                 "选择参考音色".into()
             } else {
@@ -1326,12 +1363,12 @@ impl Workspace {
             }
         } else {
             state
-                .kokoro_voices
+                .edge_voices
                 .iter()
-                .find(|voice| voice.id == state.speaker)
+                .find(|voice| voice.name == state.edge_voice)
                 .map_or_else(
-                    || "默认音色".into(),
-                    |voice| tts::kokoro_voice_label(*voice),
+                    || state.edge_voice.clone(),
+                    |voice| voice.label().to_owned(),
                 )
         };
         let voice = tool_panel().child(
@@ -1359,6 +1396,9 @@ impl Workspace {
                             state.voice_open = !state.voice_open;
                             if state.voice_open {
                                 state.scroll.scroll_to_top_of_item(2);
+                                if state.model == Model::Edge {
+                                    this.refresh_edge_voices(cx);
+                                }
                             }
                             cx.notify();
                         },
@@ -1414,14 +1454,14 @@ impl Workspace {
                                         },
                                     ))
                                     .child(div().text_xs().text_color(theme_color(MUTED)).child(
-                                        if model != Model::CosyVoice3 && !sherpa_runtime_ready {
+                                        if model.needs_sherpa() && !sherpa_runtime_ready {
                                             format!("{} · 未安装推理库", model.label())
                                         } else {
                                             model.label().to_owned()
                                         },
                                     )),
                             )
-                            .when(model != Model::CosyVoice3 && !sherpa_runtime_ready, |row| {
+                            .when(model.needs_sherpa() && !sherpa_runtime_ready, |row| {
                                 row.child(self.tiny_button(
                                     "打开模型设置",
                                     "speech-card-open-settings",
@@ -1439,7 +1479,9 @@ impl Workspace {
     }
 
     fn speech_delivery_bar(&mut self, cx: &mut Context<Self>) -> gpui::Div {
-        let sherpa_install = self.sherpa_install_status();
+        let sherpa_install = self
+            .sherpa_install_status()
+            .filter(|_| self.speech_tools.model.needs_sherpa());
         let state = &self.speech_tools;
         let job = state.job.clone();
         let recording = state.recording.is_some();
@@ -1450,7 +1492,7 @@ impl Workspace {
         let stop_other_preview = previewing && output.is_none();
         let model_exists = state.model_exists;
         let model = state.model;
-        let uses_sherpa = model != Model::CosyVoice3;
+        let uses_sherpa = model.needs_sherpa();
         let sherpa_missing = uses_sherpa && !state.sherpa_runtime_ready;
         let runtime_package_mb = crate::library::sherpa::current_package()
             .map_or(9.0, |pkg| pkg.size_bytes as f64 / 1_000_000.0);
@@ -1521,7 +1563,11 @@ impl Workspace {
             Some((
                 "生成语音",
                 "audio-lines",
-                "生成后可试听并保存 WAV。".into(),
+                if model == Model::Edge {
+                    "脚本文本将发送至 Microsoft Edge 在线朗读。".into()
+                } else {
+                    "生成后可试听并保存 WAV。".into()
+                },
                 DeliveryAction::Generate,
             ))
         };
@@ -1745,33 +1791,18 @@ impl Workspace {
     fn speech_voice_panel(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let state = &self.speech_tools;
         if !state.model.uses_reference() {
-            let selected = state.speaker;
-            let available = state
-                .session
-                .as_ref()
-                .map_or(i32::MAX, |session| session.speakers);
+            let selected = state.edge_voice.clone();
             let category = state.voice_category;
-            let query = state
-                .voice_filter
-                .read(cx)
-                .text()
-                .trim()
-                .to_ascii_lowercase();
+            let query = state.voice_filter.read(cx).text().trim().to_lowercase();
             let filter_field = state.voice_filter.clone();
             let voice_count = state.voice_count;
+            let loading = state.loading_edge_voices;
+            let online = state.edge_voices_online;
             let filtered = state
-                .kokoro_voices
+                .edge_voices
                 .iter()
-                .copied()
-                .filter(|voice| voice.id < available)
-                .filter(|voice| category == VoiceCategory::All || voice.category == category)
-                .filter(|voice| {
-                    query.is_empty()
-                        || voice.code.contains(&query)
-                        || tts::kokoro_voice_label(*voice)
-                            .to_ascii_lowercase()
-                            .contains(&query)
-                })
+                .filter(|voice| voice.matches(category, &query))
+                .cloned()
                 .collect::<Vec<_>>();
             let result_count = filtered.len();
             let categories = VoiceCategory::ALL.map(|candidate| {
@@ -1793,18 +1824,18 @@ impl Workspace {
                 .into_iter()
                 .take(voice_count)
                 .map(|voice| {
-                    let label = tts::kokoro_voice_label(voice);
+                    let label = voice.label().to_owned();
                     super::controls::option_chip(
-                        SharedString::from(format!("kokoro-voice-{}", voice.code)),
+                        SharedString::from(format!("edge-voice-{}", voice.name)),
                         label,
-                        voice.id == selected,
+                        voice.name == selected,
                         true,
                         self.keyboard_focus_visible,
                         cx,
                         move |this, _, cx| {
                             let state = &mut this.speech_tools;
-                            if state.speaker != voice.id {
-                                state.speaker = voice.id;
+                            if state.edge_voice != voice.name {
+                                state.edge_voice.clone_from(&voice.name);
                                 state.input_changed();
                             }
                             state.voice_open = false;
@@ -1815,8 +1846,14 @@ impl Workspace {
                 .collect::<Vec<_>>();
             return tool_panel()
                 .child(tool_header_badge(
-                    "内置说话人",
-                    "可按语言、名称或编号查找。",
+                    "Edge 音色",
+                    if loading {
+                        "正在更新在线音色…"
+                    } else if online == Some(false) {
+                        "暂时无法刷新在线音色，可从本地清单选择。"
+                    } else {
+                        "可按语言、地区或名称查找。"
+                    },
                     format!("{result_count} 个"),
                     false,
                 ))
@@ -1841,7 +1878,7 @@ impl Workspace {
                 .when(result_count > voice_count, |panel| {
                     panel.child(self.tiny_button(
                         "显示更多音色",
-                        "more-kokoro-voices",
+                        "more-edge-voices",
                         cx,
                         |this, _, cx| {
                             this.speech_tools.voice_count += 18;

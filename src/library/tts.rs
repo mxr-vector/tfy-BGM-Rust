@@ -1,6 +1,7 @@
 //! 文生语音模型进程、合成任务和离线 WAV 交付。
 
 mod cosyvoice;
+mod edge;
 mod engine;
 mod models;
 mod script;
@@ -20,11 +21,11 @@ use serde::{Deserialize, Serialize};
 pub use cosyvoice::{
     prepare_runtime as prepare_cosyvoice_runtime, runtime_ready as cosyvoice_runtime_ready,
 };
+pub use edge::{DEFAULT_VOICE, Voice, VoiceCategory, fallback_voices, voice_catalog};
 pub use models::{Family, Model, install, remove, validate_source};
 pub use script::{Format, Segment, parse};
 pub use voices::{
-    BuiltinReference, DEFAULT_KOKORO_SPEAKER, KokoroVoice, VoiceCategory, builtin_voices_root,
-    kokoro_voice_label, kokoro_voices, list_builtin_voices, load_builtin_reference,
+    BuiltinReference, builtin_voices_root, list_builtin_voices, load_builtin_reference,
     prepare_imported_reference, prepare_recorded_reference, valid_reference_text,
 };
 pub use wave::export;
@@ -91,13 +92,12 @@ pub struct Reference {
 struct Request {
     output: PathBuf,
     segments: Vec<Segment>,
-    speaker: i32,
     reference: Option<Reference>,
 }
 
 #[derive(Serialize, Deserialize)]
 enum Reply {
-    Ready { sample_rate: u32, speakers: i32 },
+    Ready { sample_rate: u32 },
     Working { current: usize, total: usize },
     Done { samples: usize, rate: u32 },
     Failed(String),
@@ -110,6 +110,7 @@ pub struct Output {
 }
 
 enum LoadedBackend {
+    Edge(edge::Engine),
     Sherpa(Worker),
     CosyVoice(cosyvoice::Engine),
 }
@@ -118,11 +119,18 @@ pub struct Session {
     backend: Mutex<LoadedBackend>,
     pub model: Model,
     pub rate: u32,
-    pub speakers: i32,
 }
 
 impl Session {
     pub fn load(model: Model, models_root: &Path, progress: &Progress) -> Result<Self, String> {
+        if model == Model::Edge {
+            let engine = edge::Engine::new()?;
+            return Ok(Self {
+                backend: Mutex::new(LoadedBackend::Edge(engine)),
+                model,
+                rate: edge::SAMPLE_RATE,
+            });
+        }
         let directory = model.dir(models_root);
         model.check(&directory)?;
         if model == Model::CosyVoice3 {
@@ -132,7 +140,6 @@ impl Session {
                 backend: Mutex::new(LoadedBackend::CosyVoice(engine)),
                 model,
                 rate,
-                speakers: 0,
             });
         }
 
@@ -149,14 +156,10 @@ impl Session {
             .arg(stage.path());
         let mut worker = Worker::start(command, stage)?;
         match worker.receive(progress, Duration::from_secs(5 * 60), false)? {
-            Reply::Ready {
-                sample_rate,
-                speakers,
-            } => Ok(Self {
+            Reply::Ready { sample_rate } => Ok(Self {
                 backend: Mutex::new(LoadedBackend::Sherpa(worker)),
                 model,
                 rate: sample_rate,
-                speakers,
             }),
             Reply::Failed(error) => Err(error),
             _ => Err("语音进程返回意外的加载状态".into()),
@@ -166,6 +169,7 @@ impl Session {
     pub fn running(&self) -> bool {
         match self.backend.try_lock() {
             Ok(mut backend) => match &mut *backend {
+                LoadedBackend::Edge(_) => true,
                 LoadedBackend::Sherpa(worker) => worker.alive(),
                 LoadedBackend::CosyVoice(engine) => engine.is_alive(),
             },
@@ -177,12 +181,13 @@ impl Session {
     pub fn synthesize(
         &self,
         segments: Vec<Segment>,
-        speaker: i32,
+        voice: &str,
         reference: Option<Reference>,
         progress: &Progress,
     ) -> Result<Output, String> {
         let mut backend = self.backend.lock().map_err(|_| "语音模型进程已失效")?;
         let alive = match &mut *backend {
+            LoadedBackend::Edge(_) => true,
             LoadedBackend::Sherpa(worker) => worker.alive(),
             LoadedBackend::CosyVoice(engine) => engine.is_alive(),
         };
@@ -199,11 +204,34 @@ impl Session {
         let request = Request {
             output: file.to_path_buf(),
             segments,
-            speaker,
             reference,
         };
 
         match &mut *backend {
+            LoadedBackend::Edge(engine) => {
+                let status = |current, total| {
+                    progress.ensure_running()?;
+                    progress.set(if current <= total {
+                        format!("Edge 在线合成 {current} / {total}")
+                    } else {
+                        "正在归一化并输出 WAV".into()
+                    });
+                    Ok(())
+                };
+                let samples = render_script(
+                    &request,
+                    self.rate,
+                    status,
+                    |text, speed| engine.synthesize(text, voice, speed, progress),
+                    true,
+                )?;
+                progress.ensure_running()?;
+                Ok(Output {
+                    file,
+                    rate: self.rate,
+                    duration: Duration::from_secs_f64(samples as f64 / f64::from(self.rate)),
+                })
+            }
             LoadedBackend::CosyVoice(engine) => {
                 let reference = request
                     .reference
@@ -353,8 +381,8 @@ pub fn run_worker() -> Result<(), String> {
     let runtime = args.next().map(PathBuf::from).ok_or("缺少语音运行库")?;
     let name = args.next().ok_or("缺少语音模型")?;
     let model = Model::from_key(&name.to_string_lossy()).ok_or("未知语音模型")?;
-    if model == Model::CosyVoice3 {
-        return Err("CosyVoice3 使用独立的 ONNX 推理进程".into());
+    if !model.needs_sherpa() {
+        return Err("所选语音引擎无需 sherpa-onnx 进程".into());
     }
     let directory = args.next().map(PathBuf::from).ok_or("缺少语音模型目录")?;
     let stage = args.next().map(PathBuf::from).ok_or("缺少语音工作目录")?;
@@ -369,7 +397,6 @@ pub fn run_worker() -> Result<(), String> {
     script::Timeline::new(engine.rate)?;
     respond(Reply::Ready {
         sample_rate: engine.rate,
-        speakers: engine.speakers,
     })?;
     for line in io::stdin().lock().lines() {
         if line.map_err(|error| error.to_string())?.trim() != "generate" {
@@ -414,7 +441,7 @@ fn generate(
         &request,
         engine.rate,
         |current, total| respond(Reply::Working { current, total }),
-        |text, speed| engine.synthesize(text, request.speaker, speed, reference),
+        |text, speed| engine.synthesize(text, speed, reference),
         true,
     )?;
     Ok(Reply::Done {
@@ -481,7 +508,6 @@ mod tests {
         let request = Request {
             output: directory.path().join("speech.wav"),
             segments: parse(Format::Txt, "第一段。\n\n第二段。").unwrap(),
-            speaker: DEFAULT_KOKORO_SPEAKER,
             reference: None,
         };
         let rate = 24_000;

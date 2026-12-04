@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bgm_core::prefs::{
     DEFAULT_TTS_DOWNLOAD_URL, DEFAULT_TTS_MIRROR_URL, DEFAULT_TTS_RELEASE_URL,
-    TTS_COSYVOICE_MODEL_ID, TTS_SHERPA_MODEL_IDS,
+    TTS_COSYVOICE_MODEL_ID, TTS_EDGE_MODEL_ID, TTS_SHERPA_MODEL_IDS,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -145,17 +145,17 @@ pub const COSYVOICE_SIZE: u64 = {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     CosyVoice3,
-    Kokoro,
+    Edge,
     ZipVoice,
 }
 
 impl Family {
-    pub const ALL: [Self; 3] = [Self::CosyVoice3, Self::Kokoro, Self::ZipVoice];
+    pub const ALL: [Self; 3] = [Self::Edge, Self::CosyVoice3, Self::ZipVoice];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::CosyVoice3 => "CosyVoice3",
-            Self::Kokoro => "Kokoro",
+            Self::Edge => "Edge 在线朗读",
             Self::ZipVoice => "ZipVoice",
         }
     }
@@ -163,7 +163,7 @@ impl Family {
     pub fn subtitle(self) -> &'static str {
         match self {
             Self::CosyVoice3 => "零样本克隆",
-            Self::Kokoro => "自然朗读",
+            Self::Edge => "免下载模型",
             Self::ZipVoice => "声音克隆",
         }
     }
@@ -172,18 +172,16 @@ impl Family {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Model {
     #[default]
-    KokoroInt8,
-    Kokoro,
+    Edge,
     ZipVoice,
     ZipVoiceFp32,
     CosyVoice3,
 }
 
 impl Model {
-    pub const ALL: [Model; 5] = [
+    pub const ALL: [Model; 4] = [
+        Self::Edge,
         Self::CosyVoice3,
-        Self::KokoroInt8,
-        Self::Kokoro,
         Self::ZipVoice,
         Self::ZipVoiceFp32,
     ];
@@ -198,7 +196,7 @@ impl Model {
     pub fn family(self) -> Family {
         match self {
             Self::CosyVoice3 => Family::CosyVoice3,
-            Self::KokoroInt8 | Self::Kokoro => Family::Kokoro,
+            Self::Edge => Family::Edge,
             Self::ZipVoice | Self::ZipVoiceFp32 => Family::ZipVoice,
         }
     }
@@ -206,10 +204,9 @@ impl Model {
     pub fn key(self) -> &'static str {
         match self {
             Self::CosyVoice3 => TTS_COSYVOICE_MODEL_ID,
-            Self::KokoroInt8 => TTS_SHERPA_MODEL_IDS[0],
-            Self::Kokoro => TTS_SHERPA_MODEL_IDS[1],
-            Self::ZipVoice => TTS_SHERPA_MODEL_IDS[2],
-            Self::ZipVoiceFp32 => TTS_SHERPA_MODEL_IDS[3],
+            Self::Edge => TTS_EDGE_MODEL_ID,
+            Self::ZipVoice => TTS_SHERPA_MODEL_IDS[0],
+            Self::ZipVoiceFp32 => TTS_SHERPA_MODEL_IDS[1],
         }
     }
 
@@ -220,22 +217,20 @@ impl Model {
     pub fn label(self) -> &'static str {
         match self {
             Self::CosyVoice3 => "CosyVoice3 · 0.5B",
-            Self::KokoroInt8 => "Kokoro · INT8",
-            Self::Kokoro => "Kokoro · FP32",
+            Self::Edge => "Edge 在线朗读",
             Self::ZipVoice => "ZipVoice · INT8",
             Self::ZipVoiceFp32 => "ZipVoice · FP32",
         }
     }
 
     pub fn recommended(self) -> bool {
-        matches!(self, Self::CosyVoice3 | Self::KokoroInt8 | Self::ZipVoice)
+        matches!(self, Self::CosyVoice3 | Self::ZipVoice)
     }
 
     pub fn package(self) -> &'static str {
         match self {
             Self::CosyVoice3 => "cosyvoice3",
-            Self::KokoroInt8 => "kokoro-int8-multi-lang-v1_1.tar.bz2",
-            Self::Kokoro => "kokoro-multi-lang-v1_1.tar.bz2",
+            Self::Edge => TTS_EDGE_MODEL_ID,
             Self::ZipVoice => "sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2",
             Self::ZipVoiceFp32 => "sherpa-onnx-zipvoice-distill-fp32-zh-en-emilia.tar.bz2",
         }
@@ -250,8 +245,7 @@ impl Model {
     pub fn size_bytes(self) -> u64 {
         match self {
             Self::CosyVoice3 => COSYVOICE_SIZE,
-            Self::KokoroInt8 => 147_052_523,
-            Self::Kokoro => 364_855_331,
+            Self::Edge => 0,
             Self::ZipVoice => 109_162_785,
             Self::ZipVoiceFp32 => 477_800_463,
         }
@@ -259,14 +253,16 @@ impl Model {
 
     pub fn hash(self) -> &'static str {
         match self {
-            Self::CosyVoice3 => "",
-            Self::KokoroInt8 => "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c",
-            Self::Kokoro => "b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed",
+            Self::Edge | Self::CosyVoice3 => "",
             Self::ZipVoice => "77219c8b40f4ee8d73a7f902305ff6c1128ef9b54461c41b4ca6ed890b6c2803",
             Self::ZipVoiceFp32 => {
                 "3b6729d03bf4ba64deeec113048bdbbe55dbc30580b609be76342e0099fd23a8"
             }
         }
+    }
+
+    pub fn needs_sherpa(self) -> bool {
+        self.family() == Family::ZipVoice
     }
 
     pub fn uses_reference(self) -> bool {
@@ -293,14 +289,6 @@ impl Model {
         models_root.join(DIR).join(self.package_dir())
     }
 
-    pub fn model_file(self, directory: &Path) -> &'static str {
-        if self == Self::KokoroInt8 && regular_file(&directory.join("model.int8.onnx")) {
-            "model.int8.onnx"
-        } else {
-            "model.onnx"
-        }
-    }
-
     pub fn encoder(self) -> &'static str {
         if self == Self::ZipVoice {
             "encoder.int8.onnx"
@@ -318,6 +306,9 @@ impl Model {
     }
 
     pub fn check(self, directory: &Path) -> Result<(), String> {
+        if self == Self::Edge {
+            return Ok(());
+        }
         if !fs::symlink_metadata(directory).is_ok_and(|meta| meta.is_dir()) {
             return Err(format!("未找到模型目录 {}", directory.display()));
         }
@@ -336,31 +327,9 @@ impl Model {
                 Err(format!("模型文件缺失或未校验：{}", missing.join("、")))
             };
         }
-        let required: Vec<&'static str> = match self.family() {
-            Family::Kokoro => vec![
-                if self == Self::KokoroInt8 {
-                    "model.int8.onnx"
-                } else {
-                    "model.onnx"
-                },
-                "voices.bin",
-                "tokens.txt",
-                "lexicon-us-en.txt",
-                "lexicon-zh.txt",
-            ],
-            Family::ZipVoice => vec![self.encoder(), self.decoder(), "tokens.txt", "lexicon.txt"],
-            Family::CosyVoice3 => unreachable!(),
-        };
-        let missing: Vec<_> = required
+        let missing: Vec<_> = [self.encoder(), self.decoder(), "tokens.txt", "lexicon.txt"]
             .into_iter()
-            .filter(|file| {
-                if self == Self::KokoroInt8 && *file == "model.int8.onnx" {
-                    !regular_file(&directory.join("model.int8.onnx"))
-                        && !regular_file(&directory.join("model.onnx"))
-                } else {
-                    !regular_file(&directory.join(file))
-                }
-            })
+            .filter(|file| !regular_file(&directory.join(file)))
             .collect();
         if !missing.is_empty() {
             return Err(format!("模型文件缺失：{}", missing.join("、")));
@@ -495,7 +464,7 @@ pub fn validate_source(model: Model, source: &str) -> Result<(), String> {
         return Ok(());
     }
     if is_modelscope_repo(&url) {
-        return Err("Kokoro / ZipVoice 下载源需为可直接拼接文件名的 HTTP(S) 镜像目录".into());
+        return Err("ZipVoice 下载源需为可直接拼接文件名的 HTTP(S) 镜像目录".into());
     }
     if url.path().contains("/releases/tag/") {
         return Err("请填写可直接下载的镜像目录，而不是 GitHub release 页面".into());
@@ -617,15 +586,7 @@ pub fn install(
 
 fn files_complete(model: Model, directory: &Path) -> bool {
     match model.family() {
-        Family::Kokoro => [
-            model.model_file(directory),
-            "voices.bin",
-            "tokens.txt",
-            "lexicon-us-en.txt",
-            "lexicon-zh.txt",
-        ]
-        .iter()
-        .all(|name| regular_file(&directory.join(name))),
+        Family::Edge => true,
         Family::ZipVoice => [
             model.encoder(),
             model.decoder(),
@@ -771,6 +732,9 @@ fn publish_model(staged: &Path, target: &Path) -> Result<(), String> {
 }
 
 pub fn remove(models_root: &Path, model: Model) -> Result<(), String> {
+    if model == Model::Edge {
+        return Err("Edge 在线朗读没有本地模型文件".into());
+    }
     let root = models_root.join(DIR);
     let lock = OpenOptions::new()
         .create(true)
@@ -1163,18 +1127,18 @@ mod tests {
             .is_ok()
         );
 
-        assert!(validate_source(Model::KokoroInt8, "").is_ok());
-        assert!(validate_source(Model::KokoroInt8, "https://mirror.example.com/tts").is_ok());
-        assert!(validate_source(Model::KokoroInt8, "https://mirror.example.com/tts/").is_ok());
-        assert!(validate_source(Model::KokoroInt8, DEFAULT_TTS_DOWNLOAD_URL).is_err());
+        assert!(validate_source(Model::ZipVoice, "").is_ok());
+        assert!(validate_source(Model::ZipVoice, "https://mirror.example.com/tts").is_ok());
+        assert!(validate_source(Model::ZipVoice, "https://mirror.example.com/tts/").is_ok());
+        assert!(validate_source(Model::ZipVoice, DEFAULT_TTS_DOWNLOAD_URL).is_err());
         assert!(
             validate_source(
-                Model::KokoroInt8,
-                "https://mirror.example.com/tts/kokoro.tar.bz2"
+                Model::ZipVoice,
+                "https://mirror.example.com/tts/zipvoice.tar.bz2"
             )
             .is_err()
         );
-        assert!(validate_source(Model::KokoroInt8, DEFAULT_TTS_RELEASE_URL).is_err());
+        assert!(validate_source(Model::ZipVoice, DEFAULT_TTS_RELEASE_URL).is_err());
     }
 
     #[test]

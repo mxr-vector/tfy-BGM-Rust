@@ -16,6 +16,7 @@ bgm-core = { path = "core" }
 chrono = "0.4"
 cpal = "0.18"
 dirs = "6"
+edge-tts-rust = "=0.1.7"
 fastrand = "2"
 gpui = "0.2.2"
 http = "1"
@@ -24,6 +25,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 libloading = "0.8"
 notify = "8"
 rodio = "0.23"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
