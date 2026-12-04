@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import statistics
 import subprocess
@@ -21,6 +22,10 @@ SHORT_KEY = "epic/001 匿名样本 Alpha"
 SUBTITLE_KEY = "epic/合成语音"
 TRACK_COUNT = 1805
 TOKEN = "anonymous-perf"
+
+
+class FootprintLimitReached(RuntimeError):
+    """The dedicated test process group crossed the configured physical budget."""
 
 
 def prepare_fixture(base, destination):
@@ -117,7 +122,9 @@ def run_session(bundle, fixture, output, sampler, cycles, cooldown, config, mode
             )
 
         mark("launch")
-        app = subprocess.Popen([str(exe)], env=env, cwd=output, stdout=app_log, stderr=app_log)
+        app = subprocess.Popen(
+            [str(exe)], env=env, cwd=output, stdout=app_log, stderr=app_log, start_new_session=True,
+        )
         observer = None
         try:
             sample_seconds = (
@@ -133,7 +140,8 @@ def run_session(bundle, fixture, output, sampler, cycles, cooldown, config, mode
             time.sleep(cooldown)
             mark("idle_end")
             if model:
-                profile_subtitles(port, app, config, model, cycles, cooldown, mark)
+                with (output / "samples.tsv").open() as sampled:
+                    profile_subtitles(port, app, config, model, cycles, cooldown, mark, sampled)
             else:
                 for index in range(1, cycles + 1):
                     mark("cycle_begin", cycle=index)
@@ -161,12 +169,28 @@ def run_session(bundle, fixture, output, sampler, cycles, cooldown, config, mode
             stop(app)
 
 
-def profile_subtitles(port, process, config, model, cycles, cooldown, mark):
+def profile_subtitles(port, process, config, model, cycles, cooldown, mark, samples):
+    def check_footprint():
+        for line in samples.readlines():
+            row = line.rstrip("\n").split("\t")
+            if len(row) != 8 or row[0] == "uptime_ns":
+                continue
+            footprint_mib = int(row[4]) / 1048576
+            if int(row[2]) != 0 and footprint_mib >= model["childFootprintLimit"]:
+                limit = model["childFootprintLimit"]
+                mark("child_memory_limit", pid=int(row[1]), physicalMiB=footprint_mib, limitMiB=limit)
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                raise FootprintLimitReached(f"child sampled {footprint_mib:.1f} MiB at the {limit} MiB limit")
+
     def task(route, params):
         submitted = call(port, route, params)["task"]
         end = time.monotonic() + model["taskTimeout"]
         previous = None
         while time.monotonic() < end:
+            check_footprint()
             if process.poll() is not None:
                 raise RuntimeError(f"app exited in {route}: {process.returncode}")
             snapshot = call(port, f"tasks/{submitted['id']}")
@@ -259,6 +283,7 @@ def summarize_run(output, cooldown, cpu_ratio=1):
                 "cycle": event["cycle"],
                 "phase": event.get("phase", "playback"),
                 "activePeak": memory(active, max),
+                "wallSeconds": round((when - active_start) / 1_000_000_000, 3),
                 "cpuPercentOfOneCore": cpu_percent(active),
                 "activeChildren": child_peaks(active_start, when),
             })
@@ -300,9 +325,14 @@ def main():
     parser.add_argument("--cooldown", type=int, default=12)
     parser.add_argument("--model-config", type=Path, help="profile subtitles using the anonymous fixture and the selected local model")
     parser.add_argument("--task-timeout", type=int, default=120, help="seconds allowed for each subtitle or model task")
+    physical_mib = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 1048576
+    parser.add_argument(
+        "--child-physical-limit", type=int, default=physical_mib // 2,
+        help="abort a subtitle sample if a test child reaches this many physical MiB",
+    )
     args = parser.parse_args()
-    if min(args.pairs, args.cycles, args.cooldown, args.task_timeout) < 1:
-        parser.error("pairs, cycles, cooldown and task-timeout must be positive")
+    if min(args.pairs, args.cycles, args.cooldown, args.task_timeout, args.child_physical_limit) < 1:
+        parser.error("pair, cycle, timeout and limit values must be positive")
     output = args.results.resolve()
     output.mkdir(parents=True)
     model = None
@@ -310,6 +340,7 @@ def main():
         seed = json.loads(args.model_config.read_text())
         model = {key: seed[key] for key in ("modelsDir", "lastAsrModel")}
         model["taskTimeout"] = args.task_timeout
+        model["childFootprintLimit"] = args.child_physical_limit
         fixture = args.base_fixture.resolve()
         if not (fixture / "library" / f"{SUBTITLE_KEY}.wav").is_file():
             parser.error("expected the anonymous speech fixture")
@@ -322,7 +353,12 @@ def main():
         for name, bundle in order:
             print(f"pair {pair} {name}", flush=True)
             directory = output / f"{pair}-{name}"
-            run(bundle, fixture, directory, args.sampler.resolve(), args.cycles, args.cooldown, model)
+            try:
+                run(bundle, fixture, directory, args.sampler.resolve(), args.cycles, args.cooldown, model)
+            except FootprintLimitReached as error:
+                (directory / "limit.json").write_text(json.dumps({"status": "limited", "reason": str(error)}) + "\n")
+                print(f"{directory.name}: {error}", flush=True)
+                continue
             summary = summarize_run(directory, args.cooldown)
             (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
