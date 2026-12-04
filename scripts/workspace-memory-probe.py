@@ -120,7 +120,13 @@ def run_session(bundle, fixture, output, sampler, cycles, cooldown, config, mode
         app = subprocess.Popen([str(exe)], env=env, cwd=output, stdout=app_log, stderr=app_log)
         observer = None
         try:
-            observer = subprocess.Popen([str(sampler), str(app.pid), "100", "600"], stdout=samples, stderr=errors)
+            sample_seconds = (
+                35 + (2 * cycles + 2) * model["taskTimeout"] + (2 * cycles + 3) * cooldown
+                if model else 60 + cycles * (4 * 26 + cooldown)
+            )
+            observer = subprocess.Popen(
+                [str(sampler), str(app.pid), "100", str(sample_seconds)], stdout=samples, stderr=errors,
+            )
             track_count = 1803 if model else TRACK_COUNT
             wait(port, app, lambda state: state["ready"] and state["library"]["count"] == track_count, "library ready")
             mark("idle_begin")
@@ -147,8 +153,8 @@ def run_session(bundle, fixture, output, sampler, cycles, cooldown, config, mode
                     mark("cooldown_begin", cycle=index)
                     time.sleep(cooldown)
                     mark("cooldown_end", cycle=index)
-            if observer.poll() not in (None, 0):
-                raise RuntimeError("memory sampler exited with an error")
+            if observer.poll() is not None:
+                raise RuntimeError(f"memory sampler stopped before profiling ended: {observer.returncode}")
         finally:
             if observer is not None:
                 stop(observer)
@@ -158,7 +164,7 @@ def run_session(bundle, fixture, output, sampler, cycles, cooldown, config, mode
 def profile_subtitles(port, process, config, model, cycles, cooldown, mark):
     def task(route, params):
         submitted = call(port, route, params)["task"]
-        end = time.monotonic() + 120
+        end = time.monotonic() + model["taskTimeout"]
         previous = None
         while time.monotonic() < end:
             if process.poll() is not None:
@@ -293,15 +299,17 @@ def main():
     parser.add_argument("--cycles", type=int, default=5)
     parser.add_argument("--cooldown", type=int, default=12)
     parser.add_argument("--model-config", type=Path, help="profile subtitles using the anonymous fixture and the selected local model")
+    parser.add_argument("--task-timeout", type=int, default=120, help="seconds allowed for each subtitle or model task")
     args = parser.parse_args()
-    if min(args.pairs, args.cycles, args.cooldown) < 1:
-        parser.error("pairs, cycles and cooldown must be positive")
+    if min(args.pairs, args.cycles, args.cooldown, args.task_timeout) < 1:
+        parser.error("pairs, cycles, cooldown and task-timeout must be positive")
     output = args.results.resolve()
     output.mkdir(parents=True)
     model = None
     if args.model_config:
         seed = json.loads(args.model_config.read_text())
         model = {key: seed[key] for key in ("modelsDir", "lastAsrModel")}
+        model["taskTimeout"] = args.task_timeout
         fixture = args.base_fixture.resolve()
         if not (fixture / "library" / f"{SUBTITLE_KEY}.wav").is_file():
             parser.error("expected the anonymous speech fixture")
