@@ -48,7 +48,7 @@
 - 「文生语音」从输入或导入脚本开始，可选音色并预览分段，底部操作区会提示下载所需模型或直接生成。已安装模型随生成加载。生成完成后可直接点底部主按钮「试听」，旁边可保存 WAV 或重新生成。试听使用系统默认输出，按设备支持的流配置回退。支持使用本地 Kokoro v1.1（103 位中英文说话人）、ZipVoice 或 CosyVoice3 合成并另存最长 30 分钟的 WAV。音色克隆支持 11 个内置参考音色（含缺逐字稿拦截校验）或 5–15 秒麦克风参考录音。五个官方模型（Kokoro INT8/FP32、ZipVoice INT8/FP32、CosyVoice3 ONNX）均支持在线校验下载、取消与按模型保存自定义下载源（`ttsDownloadUrls`）。麦克风录音需在应用包中授予系统权限。
 - 还对齐了曲目右键「在 Finder 中显示」、基于 `assets/bg/` 的内置壁纸动态发现，以及按配置目录锁定的桌面单实例保护与二次启动唤起。
 
-CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型管理」选中 CosyVoice3 后可分别安装模型（ModelScope 13 个权重与配置）和准备推理环境。环境准备会自动下载并校验内置的 [uv](https://docs.astral.sh/uv/)（支持 PyPI 镜像回退），复用可用 Python 3.11 或下载专用解释器（macOS 首次编译 `pyworld` 需已安装 Apple Command Line Tools）。默认模型包约 3.4 GB，环境和权重就绪后可离线合成。
+CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型管理」选中 CosyVoice3 后可分别安装模型（ModelScope 13 个权重与配置）和准备推理环境。环境准备会自动下载并校验内置的 [uv](https://docs.astral.sh/uv/)（支持 PyPI 镜像回退），复用可用 Python 3.11 或下载专用解释器，并在启动模型前检查关键依赖。模型管理提供「修复运行环境」入口。macOS 首次编译 `pyworld` 需要 Apple Command Line Tools。默认模型包约 3.4 GB，环境和权重就绪后可离线合成。
 
 本轮业务与共享核心已完整对齐主线 `bgm-tauri2@0f2cc01`，实机/实测验收状态见 [OpenSpec 路线图](openspec/roadmap.md)。
 

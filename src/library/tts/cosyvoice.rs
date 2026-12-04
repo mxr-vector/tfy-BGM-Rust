@@ -27,6 +27,9 @@ const FRAME_LIMIT: usize = 16 * 1024;
 const FRAME_PREFIX: &[u8] = b"TFY_COSYVOICE ";
 const RUNTIME_COMMIT: &str = "24c9212";
 const UV_VERSION: &str = "0.9.26";
+const PYTHON_VERSION: &str = "3.11";
+const PYTHON_VERSION_PROBE: &str = "import sys; assert sys.version_info[:2] == (3, 11)";
+const PYTHON_DEPENDENCY_PROBE: &str = "import importlib.util, sys; assert sys.version_info[:2] == (3, 11) and all(importlib.util.find_spec(name) is not None for name in ('numpy', 'onnxruntime', 'torch'))";
 const ALIYUN_PYPI_INDEX: &str = "https://mirrors.aliyun.com/pypi/simple";
 const ALIYUN_PYPI_PACKAGES: &str = "https://mirrors.aliyun.com/pypi/packages/";
 const PYPI_PACKAGES_PREFIX: &str = "https://files.pythonhosted.org/packages/";
@@ -89,6 +92,7 @@ pub fn runtime_ready(models_root: &Path) -> bool {
     let cache = cache_dir(models_root);
     let home = runtime_home(&cache);
     code_ready(&home)
+        && cache.join("venv/pyvenv.cfg").is_file()
         && runtime_python(&cache).is_file()
         && fs::read_to_string(marker_file(&cache)).is_ok_and(|value| value.trim() == RUNTIME_COMMIT)
 }
@@ -531,6 +535,7 @@ pub fn prepare_runtime(
     model_dir: Option<&Path>,
     progress: &Progress,
 ) -> Result<(), String> {
+    progress.ensure_running()?;
     let cache = cache_dir(models_root);
     fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
     let lock = OpenOptions::new()
@@ -541,6 +546,11 @@ pub fn prepare_runtime(
         .map_err(|error| error.to_string())?;
     lock.try_lock()
         .map_err(|_| "有另一个实例正在准备 CosyVoice3 环境")?;
+    match fs::remove_file(marker_file(&cache)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("无法更新 CosyVoice3 环境状态：{error}")),
+    }
 
     let home = runtime_home(&cache);
     if !code_ready(&home) {
@@ -550,53 +560,8 @@ pub fn prepare_runtime(
     ensure_build_tools()?;
     let uv = ensure_uv(&cache, progress)?;
     let python = runtime_python(&cache);
-    let venv_dir = cache.join("venv");
+    prepare_python(&uv, &cache, progress, true)?;
     let uv_cache = cache.join("uv-cache");
-    let python_install_dir = cache.join("python");
-
-    if !python.is_file() || !venv_dir.join("pyvenv.cfg").is_file() {
-        let _ = fs::remove_dir_all(&venv_dir);
-        progress.set("正在准备 Python 3.11 虚拟环境…");
-        let mut create = bgm_core::process::command(&uv);
-        create
-            .args(["venv", "--python", "3.11", "--no-python-downloads"])
-            .arg(&venv_dir)
-            .env("UV_CACHE_DIR", &uv_cache);
-        if models::run(create, None, 0, 0, progress, Duration::from_secs(45)).is_err() {
-            progress.ensure_running()?;
-            progress.set("正在下载 Python 3.11 运行环境…");
-            let mut install_py = bgm_core::process::command(&uv);
-            install_py
-                .args(["python", "install", "3.11.14"])
-                .env("UV_PYTHON_INSTALL_DIR", &python_install_dir)
-                .env("UV_CACHE_DIR", &uv_cache)
-                .env("UV_HTTP_TIMEOUT", "60");
-            models::run_with_activity(
-                install_py,
-                None,
-                0,
-                0,
-                progress,
-                SETUP_COMMAND_TIMEOUT,
-                Some(SETUP_STALL_TIMEOUT),
-                |line| {
-                    let trimmed = line.trim();
-                    if !trimmed.is_empty() {
-                        progress.set(format!("正在下载 Python 3.11：{trimmed}"));
-                    }
-                },
-            )?;
-
-            progress.set("正在创建 Python 3.11 虚拟环境…");
-            let mut create = bgm_core::process::command(&uv);
-            create
-                .args(["venv", "--python", "3.11.14", "--managed-python"])
-                .arg(&venv_dir)
-                .env("UV_PYTHON_INSTALL_DIR", &python_install_dir)
-                .env("UV_CACHE_DIR", &uv_cache);
-            models::run(create, None, 0, 0, progress, Duration::from_secs(120))?;
-        }
-    }
 
     progress.set("正在解析 CosyVoice3 CPU 推理依赖…");
     let install_result = if has_custom_pypi_index() {
@@ -656,6 +621,84 @@ pub fn prepare_runtime(
     Ok(())
 }
 
+fn prepare_python(
+    uv: &Path,
+    cache: &Path,
+    progress: &Progress,
+    allow_download: bool,
+) -> Result<(), String> {
+    let python = runtime_python(cache);
+    let venv = cache.join("venv");
+    let uv_cache = cache.join("uv-cache");
+    let managed = cache.join("python");
+    progress.set("正在检查 Python 3.11 虚拟环境…");
+    if venv.join("pyvenv.cfg").is_file()
+        && python.is_file()
+        && python_probe(&python, PYTHON_VERSION_PROBE, progress).is_ok()
+    {
+        return Ok(());
+    }
+    progress.ensure_running()?;
+
+    let create = |managed_only: bool| {
+        let mut command = bgm_core::process::command(uv);
+        command
+            .args([
+                "venv",
+                "--clear",
+                "--python",
+                PYTHON_VERSION,
+                "--no-python-downloads",
+            ])
+            .arg(&venv)
+            .env("UV_CACHE_DIR", &uv_cache)
+            .env("UV_PYTHON_INSTALL_DIR", &managed);
+        if managed_only {
+            command.arg("--managed-python");
+        }
+        models::run(command, None, 0, 0, progress, Duration::from_secs(120))
+    };
+    progress.set("正在创建 Python 3.11 虚拟环境…");
+    if let Err(first_error) = create(false) {
+        progress.ensure_running()?;
+        if !allow_download {
+            return Err(first_error);
+        }
+        progress.set("正在下载 Python 3.11 运行环境…");
+        let mut install = bgm_core::process::command(uv);
+        install
+            .args(["python", "install", PYTHON_VERSION, "--no-bin"])
+            .env("UV_PYTHON_INSTALL_DIR", &managed)
+            .env("UV_CACHE_DIR", &uv_cache)
+            .env("UV_HTTP_TIMEOUT", "60");
+        models::run_with_activity(
+            install,
+            None,
+            0,
+            0,
+            progress,
+            SETUP_COMMAND_TIMEOUT,
+            Some(SETUP_STALL_TIMEOUT),
+            |line| {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    progress.set(format!("正在下载 Python 3.11：{trimmed}"));
+                }
+            },
+        )?;
+        progress.set("正在创建托管 Python 3.11 虚拟环境…");
+        create(true)?;
+    }
+    python_probe(&python, PYTHON_VERSION_PROBE, progress)
+        .map_err(|error| format!("Python 3.11 虚拟环境无法启动：{error}"))
+}
+
+fn python_probe(python: &Path, code: &str, progress: &Progress) -> Result<(), String> {
+    let mut command = bgm_core::process::command(python);
+    command.args(["-I", "-c", code]);
+    models::run(command, None, 0, 0, progress, Duration::from_secs(15))
+}
+
 fn worker_command(python: &Path, home: &Path, model: &Path, cache: &Path) -> Command {
     let mut command = bgm_core::process::command(python);
     command
@@ -709,13 +752,17 @@ impl Engine {
                 return Err(format!("CosyVoice3 模型文件缺失或为空：{}", path.display()));
             }
         }
-        if !runtime_ready(models_root) {
+        let cache = cache_dir(models_root);
+        let python = runtime_python(&cache);
+        progress.set("正在检查 CosyVoice3 Python 运行环境…");
+        if !runtime_ready(models_root)
+            || python_probe(&python, PYTHON_DEPENDENCY_PROBE, progress).is_err()
+        {
+            progress.ensure_running()?;
             prepare_runtime(models_root, Some(&model), progress)?;
         }
         progress.ensure_running()?;
         progress.set("正在启动 CosyVoice3 CPU 推理进程…");
-        let cache = cache_dir(models_root);
-        let python = runtime_python(&cache);
         let home = runtime_home(&cache);
         let mut engine = Self::spawn(&python, &home, &model, &cache)?;
         let reply = engine.wait_for_reply(LOAD_TIMEOUT, progress);
@@ -973,6 +1020,33 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::*;
+
+    #[test]
+    #[ignore = "requires UV 0.9.26 and a local Python 3.11; set TFY_TEST_UV"]
+    fn uv_recreates_invalid_venv_and_reuses_healthy_interpreter() {
+        let uv = PathBuf::from(env::var_os("TFY_TEST_UV").expect("TFY_TEST_UV"));
+        let temp = tempfile::tempdir().unwrap();
+        let venv = temp.path().join("venv");
+        fs::create_dir(&venv).unwrap();
+        fs::write(venv.join("leftover"), b"broken environment").unwrap();
+        let progress = Progress::default();
+
+        prepare_python(&uv, temp.path(), &progress, false).unwrap();
+        assert!(!venv.join("leftover").exists());
+        let python = runtime_python(temp.path());
+        python_probe(&python, PYTHON_VERSION_PROBE, &progress).unwrap();
+
+        fs::write(venv.join("keep"), b"healthy environment").unwrap();
+        prepare_python(
+            &temp.path().join("absent-uv"),
+            temp.path(),
+            &progress,
+            false,
+        )
+        .unwrap();
+        assert_eq!(fs::read(venv.join("keep")).unwrap(), b"healthy environment");
+        assert!(python_probe(&python, PYTHON_DEPENDENCY_PROBE, &progress).is_err());
+    }
 
     #[test]
     fn uv_artifacts_and_mirror_urls_cover_supported_platforms() {

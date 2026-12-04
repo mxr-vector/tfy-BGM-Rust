@@ -948,9 +948,9 @@ impl Workspace {
                                     |this, _, cx| this.install_speech_model(cx),
                                 ))
                             })
-                            .when(model_ready && show_runtime && !runtime_ready, |row| {
+                            .when(model_ready && show_runtime && !loaded, |row| {
                                 row.child(self.tiny_button(
-                                    "准备运行环境",
+                                    if runtime_ready { "修复运行环境" } else { "准备运行环境" },
                                     "prepare-tts-from-models",
                                     cx,
                                     |this, _, cx| this.prepare_speech_runtime(cx),
