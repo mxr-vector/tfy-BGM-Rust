@@ -1,0 +1,53 @@
+# TFY BGM GPUI 性能与交互阶段验收
+
+本轮从 `sync/bgm-tauri2@20c0eb27205dbe7493197f5d234577d9101bcc4c` 建立本地分支 `improve/gpui-performance-interaction`。打包源码为 `a1b83c4`。独立工作树为 `/Users/acerola/Dev/Rust/tfy-bgm-gpui-ux-perf`。包位于 [TFY-BGM-UX-Perf-Duplicates.app](../target/ux-perf/TFY-BGM-UX-Perf-Duplicates.app)。
+
+## 同机对照
+
+基线和性能候选均为签名调试包，使用同一台 Mac、深色外观、静音、同一套 1,802 首匿名 WAV。五对交错运行按 AB／BA 排序，每个 CPU 和 RSS 区间为 3 秒。本表使用交付签名包，包含全部已提交的代码修复。
+
+| 指标 | 基线中位数 | 候选中位数 |
+| --- | ---: | ---: |
+| 曲库播放 CPU，占单核 | 39.54% | 29.56% |
+| 空闲 CPU，占单核 | 6.30% | 4.98% |
+| 曲库播放 RSS | 146.3 MiB | 144.4 MiB |
+| 空闲 RSS | 145.4 MiB | 143.8 MiB |
+| 回环 API 就绪 | 387.6 ms | 346.9 ms |
+| 播放开始，回环采样 | 38.3 ms | 17.0 ms |
+| 下一首开始，回环采样 | 28.8 ms | 28.1 ms |
+
+曲库播放 CPU 五轮都低于基线范围，约降 25%。前一个性能候选的五对交错复测为 39.54% → 27.57%。只开启曲库缓存时，播放 CPU 没下降，但配对主线程采样中 `Library::visible` 从 18 个样本降到 0。五轮实际短时切页，末轮之后第 1–6 秒 RSS 中位数为 193.06 和 192.22 MiB。启动速度和长期内存趋势仍待确认。原始对照在 `target/ux-perf/interleaved-final/`、`target/ux-perf/interleaved-overnight/` 与 `target/ux-perf/navigation-{baseline,candidate}/`。
+
+两份 Instruments App Launch 记录已保存于 `target/ux-perf/app-launch-traces/`。采样间隔有工具警告，候选缺少 Foreground 事件。Animation Hitches 对实际翻页、切页和长列表录制 55 秒，结束后约五分钟未完成封装，导出返回 Document Missing Template Error（退出码 10）。因此尚无首个可操作帧、各页首帧和帧卡顿的同条件对照。回环数值只表示应用接口或播放状态可观察的时间。
+
+## 签名 App 回归
+
+| 流程 | 实际观察 |
+| --- | --- |
+| 曲库、播放、歌词 | 搜索命中 60 首并滚到第 41 首。匿名歌曲收藏与取消后列表同步。两首队列点选切歌、关闭、暂停、点击定位到 0:03。真实歌词页显示 ASR 结果及当前行高亮。 |
+| 字幕 | 直接识别状态跟随首轮与重做，字幕预览显示真实 SRT/LRC。合法结束时间会清除旧校验，保存成功。完整人声分离与运行中取消待验证，当前直接识别无取消入口。 |
+| 文生语音 | 三步工作区。键盘打开脚本编辑及切换引擎，格式错误可恢复。取消任务后可以重试，切页返回保留结果。试听控件切换与原生保存通过，导出的 24 kHz PCM WAV 经 ffprobe 为 5.897 秒。 |
+| 输出设置 | 在隔离配置添加和移除 BlackHole 2ch，原地显示成功反馈。六个设置页均打开过，设置持久性需按控件继续验证。 |
+| 音频工具 | 1,803 首的索引任务跨页继续至零失败。按文件进行匿名音频搜索得 100% 同一录音，位置 0:00。原版展开大重复组时 CUA 30 秒超时，系统样本指到主线程构建整组。新版同一组 1,801 个文件可打开、翻页、选择、翻回和收起。另用 16＋2 首的匿名库验收末页、跨组选择、最后一份保护和取消移动。 |
+| 节目单与歌单迁移 | 停用的匿名节目从校验、选曲、排期到保存、展开均通过。匿名无效歌单可录入、显示错误并清空，有效来源待测。 |
+
+[控件验收矩阵](performance-interaction-controls.tsv) 现有 260 行，含页面、控件族与部分异常态。55 行取得完整 GUI 行为结果，12 行取得部分 GUI 结果，另有 1 行只观察到 GUI 结构、3 行有 App API 证据、3 行有系统采样证据、2 行明确受阻、184 行待执行。原生截图在此任务的原生操作工具结果中，测试目录没有独立截图文件。麦克风、登录项、系统状态栏图标实例数和 HUD 按钮缺少原生验收，窗口缩放、设置与其他分支仍有未执行项。夹具没有使用私人曲库，播放测试保持静音。
+
+## 本地提交和复跑
+
+曲库性能 `403368b`、`5b2bba6`。文生语音与设备 `346bebd`、`62f9c9e`、`de31bbe`。字幕 `093fabc`、`021a348`、`7c4c846`。大重复组 `a1b83c4`。
+
+在优化 worktree 运行，性能脚本为每次运行新建隔离配置及结果目录。状态枚举保存在 [检查点](../openspec/performance-interaction-checkpoint.md)。
+
+`sh
+cargo fmt --all -- --check
+cargo check --locked --offline --workspace --all-targets
+cargo test --locked --offline --workspace
+codesign --verify --deep --strict target/ux-perf/TFY-BGM-UX-Perf-Duplicates.app
+python3 scripts/workspace-perf-fixture.py target/ux-perf/recheck-fixture target/ux-perf/recheck-fixture/config
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
+  target/ux-perf/TFY-BGM-Baseline.app target/ux-perf/recheck-fixture target/ux-perf/recheck-pairs \
+  --compare-app target/ux-perf/TFY-BGM-UX-Perf-Duplicates.app --runs 5 --sample
+`
+
+最新格式和全目标检查通过，离线工作区测试 302 通过、6 个原有忽略、0 失败，macOS 调试构建和 ad-hoc 签名验证通过。两个原始工作树均干净。所有提交留在本地优化分支，已安装应用保留原样。

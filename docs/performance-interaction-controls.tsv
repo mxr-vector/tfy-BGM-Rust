@@ -141,9 +141,9 @@ audio_tools	query-options	收起搜索选项 / 搜索选项	src/view/audio_tools
 audio_tools	query-less	减少条数	src/view/audio_tools.rs:1014	audio_tools_page	触发后观察 set_query_limit	待执行	
 audio_tools	query-more	增加条数	src/view/audio_tools.rs:1022	audio_tools_page	触发后观察 set_query_limit	待执行	
 audio_tools	reveal-duplicate-{i}-{j}	在访达中显示	src/view/audio_tools.rs:1149	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
-audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/audio_tools.rs:1155	audio_tools_page	触发后观察 select_audio_copy	待执行	
-audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI 发现问题	展开约 1,800 个副本时操作超时，系统 sample 确认主线程正在构造所有行；分页修复待签名重测
-audio_tools	trash-duplicates	移入回收站	src/view/audio_tools.rs:1216	audio_tools_page	触发后观察 trash_selected_duplicates	待执行	
+audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/audio_tools.rs:1155	audio_tools_page	触发后观察 select_audio_copy	候选 GUI	真实选择与取消，跨页及跨组保留，最后一个文件无法选中且立即显示保护提示
+audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	旧版展开操作超时并采样。新签名候选两次打开 1,801 项，显示第 1 / 121 页，并可收起
+audio_tools	trash-duplicates	移入回收站	src/view/audio_tools.rs:1216	audio_tools_page	触发后观察 trash_selected_duplicates	候选 GUI 部分	真实确认显示跨组选中的 2 项；取消后保留全部 18 个样本，未执行实际移动
 playlist_tools	remove-playlist-link-{index}	移除	src/view/playlist_tools.rs:219	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	stop-playlists	停止读取	src/view/playlist_tools.rs:261	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	add-playlist-url	加入列表	src/view/playlist_tools.rs:281	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	匿名 example.invalid 链接进入列表，显示 1/20
@@ -257,5 +257,5 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 底栏	queue-open-switch	打开队列、播放其中一首、关闭	src/view.rs	queue_layer	队列曲目、当前播放和关闭状态同步	候选 GUI	快捷键显示 2 首，切换 Beta，Esc 关闭且底栏保留 Beta
 曲库	catalog-row-favorite	收藏／取消收藏	src/view.rs	song_list	通知和收藏列表计数及时更新	候选 GUI	加入匿名曲目为 1 首，取消后空状态与操作提示可见
 节目单	schedule-pick-and-arrange	添加曲目、按曲目时长排期	src/view.rs	schedule_editor	选中的歌曲和起止时间进入待保存时段	候选 GUI	选中匿名 Alpha 后自动排入已停用节目，保存的详情显示该曲目
-音频工具	duplicate-page-navigation	上一页文件／下一页文件	src/view/audio_tools.rs	audio_tools_page	可达最后一页，边界正确，保留跨页选择	待执行	待签名验证
-音频工具	duplicate-group-navigation	上一组／下一组	src/view/audio_tools.rs	audio_tools_page	切换组后从第一页开始，保留跨组选择	待执行	待签名验证
+音频工具	duplicate-page-navigation	上一页文件／下一页文件	src/view/audio_tools.rs	audio_tools_page	可达最后一页，边界正确，保留跨页选择	候选 GUI	1,801 项可双向翻页；另测 16 项组的末页仅有第 16 项，下一页禁用
+音频工具	duplicate-group-navigation	上一组／下一组	src/view/audio_tools.rs	audio_tools_page	切换组后从第一页开始，保留跨组选择	候选 GUI	实际在 16 项和 2 项组之间往返，保留跨组选中，返回首组回第一页，首末组的外向按钮禁用

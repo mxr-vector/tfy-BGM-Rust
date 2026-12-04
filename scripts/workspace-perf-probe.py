@@ -121,22 +121,7 @@ def probe(bundle, fixture, results, index, tracing):
                         process.wait(timeout=3)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path)
-    parser.add_argument("fixture", type=Path)
-    parser.add_argument("results", type=Path)
-    parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--sample", action="store_true")
-    args = parser.parse_args()
-    results = args.results.resolve()
-    results.mkdir(parents=True, exist_ok=False)
-    fixture_tools.make_library(args.fixture)
-    runs = []
-    for index in range(1, args.runs + 1):
-        entry = probe(args.app, args.fixture, results, index, args.sample and index == args.runs)
-        runs.append(entry)
-        print(index, json.dumps(entry))
+def write_report(results, runs):
     report = {
         "tracks": 1802,
         "samplingWindowSeconds": INTERVAL,
@@ -151,6 +136,49 @@ def main():
     }
     (results / "measurements.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report["medians"], ensure_ascii=False, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("fixture", type=Path)
+    parser.add_argument("results", type=Path)
+    parser.add_argument("--runs", type=int, default=3, help="runs per app")
+    parser.add_argument("--sample", action="store_true")
+    parser.add_argument("--compare-app", type=Path, help="run the second app in alternating AB/BA order")
+    args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    results = args.results.resolve()
+    results.mkdir(parents=True, exist_ok=False)
+    fixture_tools.make_library(args.fixture)
+
+    bundles = {"baseline": args.app}
+    if args.compare_app:
+        bundles["candidate"] = args.compare_app
+    bundle_results = {label: results / label if args.compare_app else results for label in bundles}
+    for directory in bundle_results.values():
+        directory.mkdir(exist_ok=True)
+
+    runs = {label: [] for label in bundles}
+    run_order = []
+    for index in range(1, args.runs + 1):
+        labels = list(bundles)
+        if index % 2 == 0:
+            labels.reverse()
+        for label in labels:
+            directory = bundle_results[label]
+            entry = probe(bundles[label], args.fixture, directory, index, args.sample and index == args.runs)
+            runs[label].append(entry)
+            run_order.append(label)
+            print(label, index, json.dumps(entry), flush=True)
+
+    if args.compare_app:
+        (results / "run-order.json").write_text(json.dumps(run_order, indent=2) + "\n")
+    for label, entries in runs.items():
+        if args.compare_app:
+            print(label)
+        write_report(bundle_results[label], entries)
 
 
 if __name__ == "__main__":
