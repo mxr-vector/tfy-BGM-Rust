@@ -168,3 +168,6 @@
 - `be71800` 保存 UVR 线程实验。本批在实际 GPUI 键绑定下复现焦点已在批量移动报告、回车无动作。修复报告的确认分支，重新走完整曲库流程后报告关闭且焦点返回主视图，随后选择两首并验证批量回收站取消／确认。另通过摘要状态、四个隔离路径动作、关闭偏好、字幕待办和壁纸设置测试。新增 20 行。原始记录 `target/ux-perf/interaction-library_category_batch_and_empty-before-fix.log`、`target/ux-perf/interaction-library_category_batch_and_empty.log`、`target/ux-perf/interaction-file_reveal_targets.log`、`target/ux-perf/interaction-pending_subtitles_and_wallpaper.log`。
 - 本批代码通过格式、离线全目标检查、离线测试 305 项（6 项原有忽略），及 OpenSpec 严格校验。签名包 `target/ux-perf/TFY-BGM-UX-Perf-Report.app` SHA-256 `25971fc4d8a795f20e975ce03b1b3a25d99f40953b9cd983a41fa50f69f7ec18`。真实启动加载两首匿名歌曲，日志 `target/ux-perf/report-keyboard-signed-smoke.log`。真实报告按键仍属原生待验。当前完整 GUI 62、部分 GUI 13、其他证据 102、受阻 2、待执行 81。
 - 下一项为文生语音离线选项和本地输出流程，再按待执行行继续。原生授权路径保持暂停，分支仅本地。
+
+- `db4516d` 修复报告回车，并已有可用签名候选。新一批文生语音两个 GPUI 场景通过，新增 11 行。内存平台以离线音色目录验证打开、展开更多、类别与选中；本地模型卡验证 ZipVoice FP32、下载源保存／打开请求／恢复默认、引用方式切换、面板取消和真实匿名音频准备。未发外网请求，未访问麦克风。日志 `target/ux-perf/interaction-{tts_voice_catalog_offline,tts_local_source_and_reference}.log`。
+- 当前为 62 完整 GUI、13 部分 GUI、113 其他证据、2 受阻、70 待执行。本机目录 `target/ux-perf/handoff/` 已有单分支完整 bundle，构建含对照基线，并在空仓库验收；包名包含对应的准确提交。继续查异步报告焦点与剩余可独立流程。

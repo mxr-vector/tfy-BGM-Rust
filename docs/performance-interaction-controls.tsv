@@ -155,7 +155,7 @@ playlist_tools	prior-playlist-page	上一页	src/view/playlist_tools.rs:523	play
 playlist_tools	next-playlist-page	下一页	src/view/playlist_tools.rs:539	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:567	playlist_page	触发后观察 save_playlist_text	自动化部分	exports_partial_sources_in_order_and_preserves_repeated_tracks 覆盖真实格式化结果；原生保存控件待 GUI
 playlist_tools	copy-playlists	复制曲目清单	src/view/playlist_tools.rs:575	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	candidate.key()	&label	src/view/speech_tools.rs:893	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	candidate.key()	&label	src/view/speech_tools.rs:893	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从 ZipVoice 模型卡选择 FP32 版本，所选模型更新。没有下载或启动模型。
 speech_tools	speech-models-cancel-sherpa	取消安装	src/view/speech_tools.rs:993	speech_models_panel	触发后观察 cancel_sherpa_runtime_install	待执行	
 speech_tools	speech-models-install-sherpa	一键安装推理库	src/view/speech_tools.rs:1001	speech_models_panel	触发后观察 start_sherpa_runtime_install	待执行	
 speech_tools	speech-models-open-settings	打开模型设置	src/view/speech_tools.rs:1009	speech_models_panel	触发后观察 open_settings_page	待执行	
@@ -164,18 +164,18 @@ speech_tools	prepare-tts-from-models	修复运行环境 / 准备运行环境	src
 speech_tools	release-tts-model	释放模型	src/view/speech_tools.rs:1050	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	check-tts-files	重新检查	src/view/speech_tools.rs:1061	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	open-tts-directory	模型目录	src/view/speech_tools.rs:1070	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	toggle-tts-source	下载源	src/view/speech_tools.rs:1085	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	toggle-tts-source	下载源	src/view/speech_tools.rs:1085	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过模型面板实际入口打开下载源编辑。
 speech_tools	remove-tts-model	移除文件	src/view/speech_tools.rs:1095	speech_models_panel	触发后观察 confirm_remove_speech_model	待执行	
-speech_tools	save-tts-source	保存	src/view/speech_tools.rs:1119	speech_models_panel	触发后观察 set_speech_source	待执行	
-speech_tools	reset-tts-source	恢复默认	src/view/speech_tools.rs:1125	speech_models_panel	触发后观察 set_speech_source	待执行	
-speech_tools	open-tts-source	访问下载源	src/view/speech_tools.rs:1131	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	save-tts-source	保存	src/view/speech_tools.rs:1119	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	保存匿名 .invalid 地址并看到保存提示，没有发出请求。
+speech_tools	reset-tts-source	恢复默认	src/view/speech_tools.rs:1125	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	点恢复默认后反馈出现，临时自定义地址清除。
+speech_tools	open-tts-source	访问下载源	src/view/speech_tools.rs:1131	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际按钮向测试平台发出保存的匿名 URL，未启动浏览器。
 speech_tools	edit-speech-text	编辑脚本	src/view/speech_tools.rs:1251	speech_script_panel	触发后观察 edit_speech_text	待执行	
 speech_tools	paste-tts-text	粘贴文字	src/view/speech_tools.rs:1261	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	GPUI 测试剪贴板粘贴匿名脚本，文本内容正确。
 speech_tools	import-tts-text	导入文件…	src/view/speech_tools.rs:1280	speech_script_panel	触发后观察 choose_speech_text	GPUI 程序内	受控文件选择器取消后原文保留，选择匿名 LRC 后读入 24 段。原生面板待验。
 speech_tools	speech-preview-toggle	收起分段 / 预览分段	src/view/speech_tools.rs:1288	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名 LRC 分段预览可展开，滚动后返回并可收起。
 speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	候选 GUI 部分	切 SRT 显示无效时间码错误，切回 TXT 即恢复；LRC 待单独验证 匿名 LRC 从导入入口识别为分段格式。手动点选 LRC 的原生交互待验。
 speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:1334	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过 GPUI 滚轮滚到控件，点击后可见分段数量增加。
-speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	待执行	文生语音布局可见；此控件尚未单击
+speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	GPUI 程序内	用隔离音色目录从第二步打开音色面板，点选后面板收起。
 speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
 speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	待执行	
 speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	待执行	
@@ -186,15 +186,15 @@ speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:173
 speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	待执行	
 speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	候选 GUI	实际取消显示「语音任务已取消」；可立即重新合成
 speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	待执行	
-speech_tools	voice-cat-{}	candidate.label()	src/view/speech_tools.rs:1809	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	edge-voice-{}	label	src/view/speech_tools.rs:1828	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	more-edge-voices	显示更多音色	src/view/speech_tools.rs:1879	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	voice-cat-{}	candidate.label()	src/view/speech_tools.rs:1809	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击英语类别，程序内筛选状态更新且候选数重置。
+speech_tools	edge-voice-{}	label	src/view/speech_tools.rs:1828	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从隔离目录选择 en-US-AriaNeural，选中值更新并收起面板。
+speech_tools	more-edge-voices	显示更多音色	src/view/speech_tools.rs:1879	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击后可渲染音色数量上限从 18 扩至 36。
 speech_tools	finish-tts-reference	结束录音	src/view/speech_tools.rs:1943	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	cancel-tts-record	取消	src/view/speech_tools.rs:1956	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	ref-mode		src/view/speech_tools.rs:1970	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	ref-mode		src/view/speech_tools.rs:1970	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	在本地模型音色面板切换内置与自定义方式，回切后状态恢复。
 speech_tools	play-builtin-reference	试听参考音色	src/view/speech_tools.rs:2054	speech_voice_panel	触发后观察 preview_speech	待执行	
 speech_tools	record-tts-reference	录制参考音频	src/view/speech_tools.rs:2077	speech_voice_panel	触发后观察 start_speech_recording	待执行	
-speech_tools	import-tts-reference	导入参考音频…	src/view/speech_tools.rs:2085	speech_voice_panel	触发后观察 import_speech_reference	待执行	
+speech_tools	import-tts-reference	导入参考音频…	src/view/speech_tools.rs:2085	speech_voice_panel	触发后观察 import_speech_reference	GPUI 程序内	先取消且引用保持空；选择 8 秒匿名 WAV 后完成实际参考音频准备，显示导入名称。
 speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092	speech_voice_panel	触发后观察 preview_speech	待执行	
 导航	library	音乐库	src/view.rs:4068	sidebar	曲库回到当前列表	候选 GUI	导入前 1802 首；口播导入后 1803 首
 导航	favorites	我的收藏	src/view.rs:4068	sidebar	无收藏显示空状态	候选 GUI	匿名曲目加入后为 1 首，移除后为空并显示反馈
