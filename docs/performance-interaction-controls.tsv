@@ -1,7 +1,7 @@
 区域	控件或交互	可见文案	入口源码	渲染段	验收观察	证据	结果或界限
 曲库与导航	search-clear	清除搜索	src/view.rs:4469	topbar	触发后观察 clear_search	GPUI 程序内	输入 Alpha 后列表只剩一首，点清除恢复三首。
 曲库与导航	open-library-search	搜索曲库	src/view.rs:4499	topbar	触发后观察 focus_search	GPUI 程序内	从文生语音页点搜索曲库，真实 GPUI 回调回到曲库并获得输入焦点。
-曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	自动化部分	离线 imports_scans_and_updates_metadata_across_five_formats 验证程序内复制与扫描；原生曲库导入面板待验。
+曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	自动化部分	离线 imports_scans_and_updates_metadata_across_five_formats 验证程序内复制与扫描；原生曲库导入面板待验。 测试平台从曲库顶部真实按钮触发面板，先取消且不增曲，再选择匿名 WAV，分别取消和完成确认弹层。实际 macOS 面板待验。
 曲库与导航	tool-config	设置	src/view.rs:4526	topbar	触发后观察 open_settings	候选 GUI	真实设置打开
 曲库与导航	hero-play	播放全部	src/view.rs:4618	main_column	触发后观察 play_key	GPUI 程序内	从控件启动匿名三首播放队列。
 曲库与导航	hero-shuffle	随机试听	src/view.rs:4631	main_column	触发后观察 guard_library_playback / smart_pick_start / play_key	GPUI 程序内	真实控件启动随机试听曲目并保留完整三首队列。
@@ -106,8 +106,8 @@
 弹层	pick-{id}	name	src/view.rs:13057	dialog_layer	触发后观察 select_dialog_category	待执行	
 弹层	loop-enabled		src/view.rs:13270	dialog_layer	触发后观察 可见状态、选值或目标页	自动化部分	three_second_loop_keeps_stereo_alignment_for_two_minutes 验证有声部循环；界面开关和落盘待 GUI
 弹层	loop-clear	清除循环点标记	src/view.rs:13282	dialog_layer	触发后观察 show_toast / refresh_loop_region	待执行	
-弹层	dialog-cancel	关闭 / 取消	src/view.rs:13384	dialog_layer	触发后观察 可见状态、选值或目标页	待执行	
-弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	待执行	
+弹层	dialog-cancel	关闭 / 取消	src/view.rs:13384	dialog_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	选中匿名音频后，点确认弹层的取消，曲库保持三首。
+弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	GPUI 程序内	重新选同一份匿名 WAV，点确认导入后弹层关闭，曲库增加到四首。
 弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目；替换曲目的分支待执行
 设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	待执行	
@@ -205,8 +205,8 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 导航	speech	文生语音	src/view.rs:4068	sidebar	打开文生语音和现有作业	候选 GUI	从曲库往返并保留 WAV，三个阶段可见
 曲库	keyboard-search	⌘F / 搜索 / Esc	src/main.rs:157	bind_keys	输入搜索词后返回对应结果	候选 GUI	候选 ⌘F 搜索命中 60 首，随后换词命中 2 首
 曲库	result-scroll	曲目窗口滚动	src/view.rs:5203	song_list	长列表保持滚动和行布局	候选 GUI	基线和候选皆滚动到第 41 项，候选返回首项操作收藏
-歌曲和歌词	track-open	底栏曲名/封套	src/view.rs:7988	player_bar	打开歌曲页并保持播放	候选 GUI	播放页显示搜索命中的口播及生成的歌词
-歌曲和歌词	empty-lyrics	歌词空状态	src/view.rs:7511	track_lyrics_panel	无歌词时显示空状态	基线 GUI	出现这首歌还没有歌词
+歌曲和歌词	track-open	底栏曲名/封套	src/view.rs:7988	player_bar	打开歌曲页并保持播放	候选 GUI	播放页显示搜索命中的口播及生成的歌词 程序内由底栏打开两段匿名歌词，点行跳转，上一首／下一首更新曲目。
+歌曲和歌词	empty-lyrics	歌词空状态	src/view.rs:7511	track_lyrics_panel	无歌词时显示空状态	基线 GUI	出现这首歌还没有歌词 匿名测试切换到无记录的第二首，歌词任务稳定返回无歌词。
 文生语音	native-script-sheet	脚本编辑、粘贴、保存	src/view/speech_tools.rs:450	edit_speech_text	保存脚本且格式与计数更新	候选 GUI	真实鼠标和纯键盘均可打开原生编辑表单，粘贴并保存匿名脚本
 文生语音	synthesis-primary	生成语音与切页返回	src/view/speech_tools.rs:1481	speech_delivery_bar	显示进度与试听、保存	候选 GUI	1/1 进度，往返后保留 24 kHz／5.9 秒结果
 字幕	opened-from-track	歌曲页 生成字幕	src/view.rs:7692	now_playing_page	打开字幕页并选中当前曲目	基线 GUI	选中匿名 Beta
@@ -221,7 +221,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 系统	native-microphone	录音和系统授权	src/microphone.rs	record	授权后录音，拒绝时可恢复	阻塞	真实麦克风未启用，待授权
 系统	native-menus	应用/文件/编辑/前往/播放	src/main.rs	install_menus	菜单按项目分组，常用项目可达	基线 GUI 结构	AX 检查了菜单实例，未逐菜单触发
 曲库	loopback-start	签名 App 启动	scripts/workspace-perf-probe.py	probe	匿名目录返回 1,802 首且 ready	基线及候选 App API	五次交错复测正中值 355.8→380.7 ms；真实 GUI 首次可操作帧仍待测
-底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms
+底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms 另从 GPUI 驱动真实播放控件验证暂停、上一首和下一首，保留原签名 App API 证据等级。
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
 曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	真实键盘五圈记录与单独的程序内两对采样已保留。后者每边五圈含大／小搜索及滚动，冷却 RSS 接近平台，物理回落结果方向不一致。
 导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	五对启动被动探针首个非零 Metal 时间中位数 526.41→561.77 ms；真实七入口各五轮，共 70 个呈现值。启动首次实际可操作时间仍待验。 内存平台首帧渲染后真实侧栏回调接受输入，未测 macOS 首次可操作时间。
@@ -239,12 +239,12 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7331	subtitle_page	打开原生文件面板、明确目录和分类并导入	候选 GUI	24 kHz 匿名 WAV 实际导入 epic
 字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI	首次识别「生成中」、重新识别「正在重新生成」，任务栏均为「字幕处理中」
 字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	待执行	
-歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	待执行	
+歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	GPUI 程序内	打开带两段字幕的匿名曲目，实际点击 LRC／SRT 并验证选中的导出格式。点第二行跳至 1.4 秒，先取消导出，再由同一按钮保存 SRT 并读回匿名文本。
 歌曲和歌词	now-playing-lyrics	生成文本回流到播放页	src/view.rs:7781	now_playing_page	当前曲目显示识别文字和高亮	候选 GUI	显示 1 段识别结果与生成完成信息
 底栏	transport-play	播放／暂停	src/view.rs:8283	player_bar	播放与暂停图标切换且位置更新	候选 GUI	实际启动 Alpha，队列切换 Beta 后暂停，图标相应改变
 底栏	transport-player-mode	播放模式	src/view.rs:8528	player_bar	切换后图标和提示同步	GPUI 程序内	底栏点击依次切换单曲循环、随机和顺序，偏好随之更新。
-底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	候选 GUI 部分	点时间轨后 Beta 位置跳到 0:03；拖动未验证
-底栏	transport-volume	音量拖动、静音	src/view.rs:8400	player_bar	图标和音量同步且持久	基线 GUI 部分	实际点静音；拖动和持久待测
+底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	候选 GUI 部分	点时间轨后 Beta 位置跳到 0:03；拖动未验证 GPUI 拖动从四分之一至约三分之二，验证实际音频位置更新且松手结束拖动。
+底栏	transport-volume	音量拖动、静音	src/view.rs:8400	player_bar	图标和音量同步且持久	基线 GUI 部分	实际点静音；拖动和持久待测 GPUI 拖动音量并验证最终比例，读取已刷新的临时偏好文件，数值一致；原生拖动待验。
 设置	asr-advanced	模型高级设置	src/view.rs:10292	models_settings	展开和收起高级入口	待执行	
 设置	font-picker-selection	选择字体	src/view.rs:10924	font_picker	选择后显示预览且持久	待执行	
 设置	wallpaper-preset	壁纸预设选择	src/view.rs:14399	wallpaper_settings	点击后预览和选中态一致	待执行	

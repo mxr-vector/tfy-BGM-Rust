@@ -95,8 +95,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 | 基线及候选 App API | 2 |
 | 基线及候选系统采样 | 2 |
 | 基线及候选系统采样部分 | 1 |
-| GPUI 程序内 | 23 |
-| 待执行 | 141 |
+| GPUI 程序内 | 26 |
+| 待执行 | 138 |
 | 自动化部分 | 12 |
 | 阻塞 | 2 |
 | 总计 | 260 |
