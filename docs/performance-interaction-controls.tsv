@@ -38,7 +38,7 @@
 字幕	subtitle-separation-enabled	人声分离	src/view.rs:7390	subtitle_page	触发后观察 update_settings	候选 GUI	真实关闭人声分离，使用原始音频完成识别
 字幕	confirm-generate-subtitle	生成字幕…	src/view.rs:7408	subtitle_page	触发后观察 process_track_audio	候选 GUI	看到识别第 1/1 段及成功记录
 字幕	subtitle-cancel-sherpa	取消安装	src/view.rs:7420	subtitle_page	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	字幕页实际取消安装按钮使隔离运行库进度令牌转为取消中。
-字幕	subtitle-install-sherpa	一键安装推理库	src/view.rs:7431	subtitle_page	触发后观察 start_sherpa_runtime_install	待执行	
+字幕	subtitle-install-sherpa	一键安装推理库	src/view.rs:7431	subtitle_page	触发后观察 start_sherpa_runtime_install	候选 GUI（原生）	2026-12-05 缺运行库时字幕生成页显示「缺少通用推理库（sherpa-onnx 2.0.2，约 9.0 MB），可一键安装或前往模型设置」与「一键安装推理库」；点击后提示变为「本地语音识别模型已下载，启用后即可生成字幕」，启用模型后回到「识别模型已就绪」；随后用 3.53 秒匿名合成语音做实际调用，得到 1 段字幕且文本与合成语音一致。
 字幕	subtitle-enable-asr	启用识别模型	src/view.rs:7448	subtitle_page	触发后观察 load_asr_model	候选 GUI	实际启用并看到模型就绪
 字幕	subtitle-model-settings	模型设置 / 打开模型设置	src/view.rs:7466	subtitle_page	触发后观察 open_settings_page	GPUI 程序内	未加载 ASR 时从字幕页实际按钮打开模型设置。
 弹层	close-remember	记住这次选择，下次不再询问	src/view.rs:8684	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	模拟窗口关闭触发弹层，点击记住后标记设置，取消并重开后标记重置。
@@ -47,8 +47,8 @@
 弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	候选 GUI（原生）	2026-12-05 真实点击窗口红灯弹出「关闭听风吟」，点「最小化到菜单栏」后主窗口 onscreen=false、偏好 minimizeToTray=true；再次启动同一二进制经单实例套接字唤醒可恢复窗口，二次进程立即退出。系统状态栏图标在本机工具下无 AX 元素且无法截取，右键菜单仍未验。
 设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	模型设置页取消按钮使隔离安装令牌转为取消中。
 设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型页向测试平台请求隔离路径，未调用 Finder。
-设置	sherpa-runtime-reinstall	重新安装	src/view.rs:9555	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
-设置	sherpa-runtime-install	一键安装	src/view.rs:9592	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
+设置	sherpa-runtime-reinstall	重新安装	src/view.rs:9555	runtime_engine_card	触发后观察 start_sherpa_runtime_install	候选 GUI（原生）	2026-12-05 在已就绪状态点「重新安装」并在 0.7 秒后点「取消」：提示「已取消安装推理库」，状态仍为「已就绪」，托管目录内三个动态库完好且无 .part／.tmp 残留；随后完整重装成功，并用重装后的运行库跑通声纹生成（19/19、0 项失败）。
+设置	sherpa-runtime-install	一键安装	src/view.rs:9592	runtime_engine_card	触发后观察 start_sherpa_runtime_install	候选 GUI（原生）	2026-12-05 测试对象为去掉随附运行库并 ad-hoc 重签名的副本 `target/ux-perf/TFY-BGM-UX-Perf-NoRuntime.app`（正式包随附运行库，缺库入口无法触发）。 干净隔离配置下点「一键安装」：徽标「安装中」、说明「正在下载通用推理库（0.0 / 9.0 MB）…」并带进度条，同时安装按钮被替换为「取消」，第二次点击不会发起第二个任务；完成后显示「已就绪 · 应用托管目录」并提示已安装。可控失败：用不含动态库的目录走「导入本地包…」，提示「所选内容中未找到 libsherpa-onnx-c-api.dylib 及关联动态库」，状态仍为未安装且两个入口可用；随后点「一键安装」重试成功。
 设置	sherpa-runtime-import	导入本地包…	src/view.rs:9604	runtime_engine_card	触发后观察 import_sherpa_runtime_local	GPUI 程序内	点击本地包入口，测试选择器取消后没有启动安装。真实包导入待验。
 设置	asr-download-cancel	正在取消 / 取消下载	src/view.rs:9871	asr_model_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型设置页所选下载的取消按钮实际改变独立 ASR 下载令牌。
 设置	asr-enabling	启用中…	src/view.rs:9902	asr_model_card	触发后观察 可见状态、选值或目标页	候选 GUI（原生）	2026-12-05 模型文件完整但未启用时点「启用模型」：徽标变为「启用中」，说明「正在启动 Qwen3-ASR 0.6B，请稍候…」，同时「启用模型」「检查完整性」「重新下载」「更改目录」「恢复默认」全部禁用，连续第二次点击不会发起第二个任务；完成后徽标回到「已启用」、按钮恢复为「停用」并提示「语音识别模型已启用」。失败后的提示与重试入口本轮未构造失败，未验。
@@ -132,7 +132,7 @@ audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_p
 audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际取消控件设置隔离任务令牌，保持查询不在执行状态。
 audio_tools	cancel-audio-embedding	取消生成声纹	src/view/audio_tools.rs:876	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实点取消生成声纹，已注入的隔离进度令牌变为取消。真实声纹工作器待验。
 audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio_tools_page	触发后观察 start_embedding_backfill	候选 GUI（原生）	2026-12-05 在 19 首匿名库点「启用音频索引」并确认后完成生成：显示「已索引 19 个可检索文件 · 0 项失败」，「跨版本声纹 · 19 / 19」与曲库条目数一致；随后以隔离目录中的导出音频发起以声搜索，结果 4 条均为「同一录音 · 82%」、匹配位置 0:00（匿名夹具多数曲目为同一段正弦音，命中可解释）；点「重新扫描文件」复跑后仍为 19 个文件、0 项失败，未积累重复索引。观察：选择音频的原生面板在工具输入下多次未能选中文件，最终结果出现后未再复现该现象。
-audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	待执行	
+audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	候选 GUI（原生）	2026-12-05 删除索引数据并移除运行库后，音频工具页出现「跨版本识别需要安装通用推理库」与「安装通用推理库」入口；点击后运行库装入隔离配置，点「生成声纹」即完成 19/19、0 项失败，错误态消失。观察：安装完成到点击「生成声纹」之间，页面仍显示旧的缺库错误与安装按钮。
 audio_tools	finish-mic-query	结束并搜索	src/view/audio_tools.rs:944	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	cancel-mic-query	取消	src/view/audio_tools.rs:957	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	pick-query-audio	选择音频文件…	src/view/audio_tools.rs:975	audio_tools_page	触发后观察 pick_query_audio	候选 GUI	原生文件选择器打开合成语音，命中同一录音 100%，位置 0:00 程序内补测试选择器取消，取消后没有启动新查询。
@@ -157,7 +157,7 @@ playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:5
 playlist_tools	copy-playlists	复制曲目清单	src/view/playlist_tools.rs:575	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	已格式化的匿名 83 条曲目文本写入测试剪贴板，核对首尾内容。
 speech_tools	candidate.key()	&label	src/view/speech_tools.rs:893	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从 ZipVoice 模型卡选择 FP32 版本，所选模型更新。没有下载或启动模型。
 speech_tools	speech-models-cancel-sherpa	取消安装	src/view/speech_tools.rs:993	speech_models_panel	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	本地模型卡取消按钮改变隔离运行库的安装令牌。
-speech_tools	speech-models-install-sherpa	一键安装推理库	src/view/speech_tools.rs:1001	speech_models_panel	触发后观察 start_sherpa_runtime_install	待执行	
+speech_tools	speech-models-install-sherpa	一键安装推理库	src/view/speech_tools.rs:1001	speech_models_panel	触发后观察 start_sherpa_runtime_install	候选 GUI（原生）	2026-12-05 选 ZipVoice 时模型管理显示「未安装 sherpa-onnx 2.0.2 通用推理库（约 9.0 MB，与字幕、人声分离共用）」与「一键安装推理库」；点击后横幅消失、声音行不再提示「未安装推理库」，设置页同步显示引擎「已就绪 · 应用托管目录」；随后下载 ZipVoice INT8（109 MB）并完成本地合成，得到「生成结果 · WAV · 24000 Hz · 1.7 秒」，模型显示「CPU · 24000 Hz」已加载。
 speech_tools	speech-models-open-settings	打开模型设置	src/view/speech_tools.rs:1009	speech_models_panel	触发后观察 open_settings_page	GPUI 程序内	由本地模型管理卡实际按钮打开语音模型设置。
 speech_tools	install-tts-from-models	补齐模型 / 下载模型	src/view/speech_tools.rs:1030	speech_models_panel	触发后观察 install_speech_model	待执行	
 speech_tools	prepare-tts-from-models	修复运行环境 / 准备运行环境	src/view/speech_tools.rs:1042	speech_models_panel	触发后观察 prepare_speech_runtime	待执行	
