@@ -95,8 +95,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 | 基线及候选 App API | 2 |
 | 基线及候选系统采样 | 2 |
 | 基线及候选系统采样部分 | 1 |
-| GPUI 程序内 | 63 |
-| 待执行 | 101 |
+| GPUI 程序内 | 83 |
+| 待执行 | 81 |
 | 自动化部分 | 12 |
 | 阻塞 | 2 |
 | 总计 | 260 |
@@ -111,3 +111,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 五项文件专项离线复跑通过，分别为五种格式的曲库导入、字幕媒体导入、FFmpeg 响度导出、字幕接口导出和五种参考音频导入。均使用程序内生成的匿名输入和临时输出。完整日志在 `target/ux-perf/fileio-regression.log`。
 
 字幕取消修复 `339ebf1` 的签名 App 程序内回归完成。一次匿名生成成功，重做时切页并取消，旧 SRT 字节和时间戳保留，实际识别子进程退出；重新启用后第三次成功。该回归使用确定性的匿名子进程替身和真实发布流程，真实 Qwen 的性能见先前独立试验，使用真实模型时的取消待验。日志在 `target/ux-perf/subtitle-cancel-fixture-qa`。
+
+
+## 文件操作报告的键盘回归
+
+通过真实 GPUI 快捷键在批量移动报告上复现回车无效。修复后同一场景回车关闭报告并将焦点还给曲库，后续批量删除的取消与确认均可操作。修复前后日志分别是 `target/ux-perf/interaction-library_category_batch_and_empty-before-fix.log` 和 `target/ux-perf/interaction-library_category_batch_and_empty.log`。项目离线回归通过 305 项，6 项项目原有忽略。新签名包 `target/ux-perf/TFY-BGM-UX-Perf-Report.app` 的实入口加载两首匿名曲目。报告的原生键盘复验仍待执行。

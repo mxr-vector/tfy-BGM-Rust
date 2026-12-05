@@ -164,3 +164,7 @@
 - 当前为完整 GUI 62、部分 GUI 13、其他证据 82、受阻 2、待执行 101。下一步继续曲库批量、壁纸、字幕待办，以及只需要隔离数据的文生语音操作。性能试验分钟档结束，短档即将完成。
 
 - `bda18e8` 已提交音频工具。新的 UVR 4／8 线程诊断完成 5.897 秒和 60 秒各两对，八次产物校验一致、冷却后无子进程。短档只有 0.12–0.88 秒收益而 CPU 增加；分钟档收益差异大，RSS 与 CPU 方向不一致。保留串行及 4 线程上限。数值与原始路径已写入 [内存记录](../docs/performance-interaction-memory.md)。没有把分离单独试验解释为整套字幕流程提速。
+
+- `be71800` 保存 UVR 线程实验。本批在实际 GPUI 键绑定下复现焦点已在批量移动报告、回车无动作。修复报告的确认分支，重新走完整曲库流程后报告关闭且焦点返回主视图，随后选择两首并验证批量回收站取消／确认。另通过摘要状态、四个隔离路径动作、关闭偏好、字幕待办和壁纸设置测试。新增 20 行。原始记录 `target/ux-perf/interaction-library_category_batch_and_empty-before-fix.log`、`target/ux-perf/interaction-library_category_batch_and_empty.log`、`target/ux-perf/interaction-file_reveal_targets.log`、`target/ux-perf/interaction-pending_subtitles_and_wallpaper.log`。
+- 本批代码通过格式、离线全目标检查、离线测试 305 项（6 项原有忽略），及 OpenSpec 严格校验。签名包 `target/ux-perf/TFY-BGM-UX-Perf-Report.app` SHA-256 `25971fc4d8a795f20e975ce03b1b3a25d99f40953b9cd983a41fa50f69f7ec18`。真实启动加载两首匿名歌曲，日志 `target/ux-perf/report-keyboard-signed-smoke.log`。真实报告按键仍属原生待验。当前完整 GUI 62、部分 GUI 13、其他证据 102、受阻 2、待执行 81。
+- 下一项为文生语音离线选项和本地输出流程，再按待执行行继续。原生授权路径保持暂停，分支仅本地。

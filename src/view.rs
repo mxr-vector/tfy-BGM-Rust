@@ -1243,7 +1243,10 @@ impl Workspace {
                     })
             }
             Dialog::Loop { key } => self.save_loop_from_editor(&key, cx),
-            Dialog::FileReport { .. } => Ok(()),
+            Dialog::FileReport { .. } => {
+                self.dialog = None;
+                Ok(())
+            }
             Dialog::Move { key, category } => {
                 let res = self.library.move_song(&key, &category);
                 match res {
