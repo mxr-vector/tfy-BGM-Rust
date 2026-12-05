@@ -524,7 +524,7 @@ impl Workspace {
                 }
                 match this.library.trash_audio_copies(&groups, &selected) {
                     Ok(mutation) => {
-                        this.apply_mutation(mutation);
+                        this.apply_mutation(mutation, cx);
                         this.reconcile_snapshot();
                         this.audio_tools.selected.clear();
                         this.audio_tools.duplicates_message = Some(this.notice.clone());

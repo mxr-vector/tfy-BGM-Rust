@@ -14,7 +14,7 @@
 曲库与导航	select-songs	退出多选 / 多选	src/view.rs:4798	main_column	触发后观察 可见状态、选值或目标页	GPUI 程序内	进入并退出多选，内部选中状态与入口一致。
 曲库与导航	batch-select-visible	选中当前列表	src/view.rs:5089	batch_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	三首匿名曲目全部选中，数量正确。 另在分类内确认只选中可见两首。
 曲库与导航	batch-move	移动	src/view.rs:5100	batch_bar	触发后观察 default_import_target / selected_keys	GPUI 程序内	两首匿名曲目实际移动到新分类，结果报告获焦后回车关闭，焦点恢复曲库。
-曲库与导航	batch-export	导出	src/view.rs:5109	batch_bar	触发后观察 export_selected	GPUI 程序内	在两首选中时先取消目标选择，再选临时目录导出两份真实文件并显示报告。
+曲库与导航	batch-export	导出	src/view.rs:5109	batch_bar	触发后观察 export_selected	GPUI 程序内	在两首选中时先取消目标选择，再选临时目录导出两份真实文件并显示报告。 后台完成后报告自行获焦，能够用回车关闭。
 曲库与导航	batch-trash	移到曲库回收站	src/view.rs:5112	batch_bar	触发后观察 trash_keys / selected_keys	GPUI 程序内	两首匿名曲目批量移入临时回收站。取消后仍三首，确认后只剩一首。
 曲库与导航	batch-clear	取消选择	src/view.rs:5124	batch_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击取消选择后选中集合清空。
 曲库与导航	library-recovery-folders	管理音乐文件夹… / 添加文件夹…	src/view.rs:5164	library_recovery_actions	触发后观察 open_folders_modal / add_library_folders	待执行	

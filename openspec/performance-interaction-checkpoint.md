@@ -171,3 +171,6 @@
 
 - `db4516d` 修复报告回车，并已有可用签名候选。新一批文生语音两个 GPUI 场景通过，新增 11 行。内存平台以离线音色目录验证打开、展开更多、类别与选中；本地模型卡验证 ZipVoice FP32、下载源保存／打开请求／恢复默认、引用方式切换、面板取消和真实匿名音频准备。未发外网请求，未访问麦克风。日志 `target/ux-perf/interaction-{tts_voice_catalog_offline,tts_local_source_and_reference}.log`。
 - 当前为 62 完整 GUI、13 部分 GUI、113 其他证据、2 受阻、70 待执行。本机目录 `target/ux-perf/handoff/` 已有单分支完整 bundle，构建含对照基线，并在空仓库验收；包名包含对应的准确提交。继续查异步报告焦点与剩余可独立流程。
+
+- `99a77bf` 已保存文生语音入口。批量导出另复现后台报告出现时没有获得键盘焦点，红灯日志 `target/ux-perf/interaction-library_category_batch_and_empty-before-autofocus.log`。修复后沿真实导出按钮写出双份文件，报告自行得到焦点，回车关闭。批量移动报告和回收站取消／确认回归通过，原始绿灯在 `target/ux-perf/interaction-library_category_batch_and_empty.log`。
+- 离线全目标检查、305 项项目测试（6 项原有忽略）、格式及 OpenSpec 严格校验均通过。当前签名候选 `target/ux-perf/TFY-BGM-UX-Perf-Report-Focus.app`，可执行文件 SHA-256 `a59497b23f78ca60a6312fb0b81d229932b1c3aca4afea2c1810b64f9f22afb3`，从真正入口启动读入两首匿名曲目。原生报告键盘回归仍待验，无新增原生审批。

@@ -116,3 +116,5 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 ## 文件操作报告的键盘回归
 
 通过真实 GPUI 快捷键在批量移动报告上复现回车无效。修复后同一场景回车关闭报告并将焦点还给曲库，后续批量删除的取消与确认均可操作。修复前后日志分别是 `target/ux-perf/interaction-library_category_batch_and_empty-before-fix.log` 和 `target/ux-perf/interaction-library_category_batch_and_empty.log`。项目离线回归通过 305 项，6 项项目原有忽略。新签名包 `target/ux-perf/TFY-BGM-UX-Perf-Report.app` 的实入口加载两首匿名曲目。报告的原生键盘复验仍待执行。
+
+后台批量导出随后复现了报告出现但键盘焦点仍在主区。焦点修复通过同一临时导出，报告自行取得焦点，回车关闭。分支最新调试包为 `target/ux-perf/TFY-BGM-UX-Perf-Report-Focus.app`，通过独立签名核对和匿名启动验证。原生报告交互仍未验。

@@ -1219,7 +1219,7 @@ impl Workspace {
                 let title = self.dialog_field.read(cx).text().trim().to_owned();
                 self.library
                     .update_track(&key, &title, &category)
-                    .map(|mutation| self.apply_mutation(mutation))
+                    .map(|mutation| self.apply_mutation(mutation, cx))
             }
             Dialog::NewCategory => {
                 let name = self.dialog_field.read(cx).text().trim().to_owned();
@@ -1251,7 +1251,7 @@ impl Workspace {
                 let res = self.library.move_song(&key, &category);
                 match res {
                     Ok(mutation) => {
-                        self.apply_mutation(mutation);
+                        self.apply_mutation(mutation, cx);
                         Ok(())
                     }
                     Err(error) => Err(error),
@@ -1263,7 +1263,7 @@ impl Workspace {
                         for change in &mutation.changes {
                             self.selected_songs.remove(&change.from);
                         }
-                        self.apply_mutation(mutation);
+                        self.apply_mutation(mutation, cx);
                         Ok(())
                     }
                     Err(error) => Err(error),
@@ -1284,7 +1284,7 @@ impl Workspace {
                     self.start_subtitle_import(files, folder_id, category, cx);
                 } else {
                     let mutation = self.library.import_to_folder(&folder_id, &category, &files);
-                    self.apply_mutation(mutation);
+                    self.apply_mutation(mutation, cx);
                 }
                 Ok(())
             }
@@ -3075,12 +3075,15 @@ impl Workspace {
         } = change;
         let removed_count = removed.len();
         let moved_count = moved.len();
-        self.apply_mutation(Mutation {
-            message: String::new(),
-            changes: moved,
-            removed,
-            report: None,
-        });
+        self.apply_mutation(
+            Mutation {
+                message: String::new(),
+                changes: moved,
+                removed,
+                report: None,
+            },
+            cx,
+        );
         self.reconcile_snapshot();
         self.refresh_loop_region();
         let mut notes = Vec::new();
@@ -3106,10 +3109,10 @@ impl Workspace {
 
     // ---------- 曲库写操作 ----------
 
-    fn apply_mutation(&mut self, mutation: Mutation) {
+    fn apply_mutation(&mut self, mutation: Mutation, cx: &mut Context<Self>) {
         self.api_library_dirty = true;
         if let Some(report) = mutation.report {
-            self.show_file_report(mutation.message, report);
+            self.show_file_report(mutation.message, report, cx);
         } else {
             self.notice = mutation.message;
         }
@@ -3170,11 +3173,28 @@ impl Workspace {
         }
     }
 
-    fn show_file_report(&mut self, summary: String, report: bgm_core::BatchReport) {
+    fn show_file_report(
+        &mut self,
+        summary: String,
+        report: bgm_core::BatchReport,
+        cx: &mut Context<Self>,
+    ) {
         self.notice = summary.clone();
         if report.total > 1 || report.skipped > 0 || report.failed > 0 {
             self.dialog_feedback = None;
             self.dialog = Some(Dialog::FileReport { summary, report });
+            if let Some(window) = self.main_window {
+                let owner = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = owner.update(cx, |this, _| {
+                            if matches!(this.dialog, Some(Dialog::FileReport { .. })) {
+                                window.focus(this.active_surface_focus());
+                            }
+                        });
+                    });
+                });
+            }
         }
     }
 
@@ -3370,7 +3390,7 @@ impl Workspace {
                     this.subtitle_catalog.select_track(key);
                 }
                 if this.dialog.is_none() {
-                    this.apply_mutation(mutation);
+                    this.apply_mutation(mutation, cx);
                 } else {
                     this.api_library_dirty = true;
                     let is_error = mutation
@@ -3466,7 +3486,7 @@ impl Workspace {
                 let result = job.await;
                 this.update(cx, |this, cx| {
                     match result {
-                        Ok(report) => this.show_file_report(format_report(&report), report),
+                        Ok(report) => this.show_file_report(format_report(&report), report, cx),
                         Err(error) => this.notice = error,
                     }
                     cx.notify();
@@ -3513,7 +3533,7 @@ impl Workspace {
             if receiver.await == Ok(0) {
                 this.update(cx, |this, cx| {
                     match this.library.trash_batch(&keys) {
-                        Ok(mutation) => this.apply_mutation(mutation),
+                        Ok(mutation) => this.apply_mutation(mutation, cx),
                         Err(error) => this.notice = error,
                     }
                     cx.notify();
