@@ -3,9 +3,9 @@
 曲库与导航	open-library-search	搜索曲库	src/view.rs:4499	topbar	触发后观察 focus_search	GPUI 程序内	从文生语音页点搜索曲库，真实 GPUI 回调回到曲库并获得输入焦点。
 曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	自动化部分	离线 imports_scans_and_updates_metadata_across_five_formats 验证程序内复制与扫描；原生曲库导入面板待验。
 曲库与导航	tool-config	设置	src/view.rs:4526	topbar	触发后观察 open_settings	候选 GUI	真实设置打开
-曲库与导航	hero-play	播放全部	src/view.rs:4618	main_column	触发后观察 play_key	待执行	
-曲库与导航	hero-shuffle	随机试听	src/view.rs:4631	main_column	触发后观察 guard_library_playback / smart_pick_start / play_key	待执行	
-曲库与导航	all-scenes	全部场景	src/view.rs:4673	main_column	触发后观察 可见状态、选值或目标页	待执行	
+曲库与导航	hero-play	播放全部	src/view.rs:4618	main_column	触发后观察 play_key	GPUI 程序内	从控件启动匿名三首播放队列。
+曲库与导航	hero-shuffle	随机试听	src/view.rs:4631	main_column	触发后观察 guard_library_playback / smart_pick_start / play_key	GPUI 程序内	真实控件启动随机试听曲目并保留完整三首队列。
+曲库与导航	all-scenes	全部场景	src/view.rs:4673	main_column	触发后观察 可见状态、选值或目标页	GPUI 程序内	从两首场景结果返回全部三首。
 曲库与导航	tool-category-edit	编辑当前分类	src/view.rs:4684	main_column	触发后观察 open_category_edit	待执行	
 曲库与导航	scenes-prev	上一组分类	src/view.rs:4697	main_column	触发后观察 可见状态、选值或目标页	待执行	
 曲库与导航	scenes-next	下一组分类	src/view.rs:4712	main_column	触发后观察 可见状态、选值或目标页	待执行	
@@ -43,7 +43,7 @@
 字幕	subtitle-model-settings	模型设置 / 打开模型设置	src/view.rs:7466	subtitle_page	触发后观察 open_settings_page	待执行	
 弹层	close-remember	记住这次选择，下次不再询问	src/view.rs:8684	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	模拟窗口关闭触发弹层，点击记住后标记设置，取消并重开后标记重置。
 弹层	close-cancel	取消	src/view.rs:8700	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	关闭弹层点击取消后主窗仍能重新触发关闭确认。
-弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	待执行	
+弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	测试窗口关闭时显示选择，勾选记忆后选退出，退出偏好更新。原生进程退出待验。
 弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	待执行	
 设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	待执行	
 设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	待执行	
@@ -69,7 +69,7 @@
 设置	asr-clear-text	清空结果	src/view.rs:10583	model_advanced_card	触发后观察 可见状态、选值或目标页	待执行	
 设置	appearance		src/view.rs:10653	general_settings	触发后观察 可见状态、选值或目标页	候选 GUI 部分	实际切到深色和浅色，截图检查两套；跟随系统分支未执行
 设置	closing		src/view.rs:10668	general_settings	触发后观察 set_close_action	待执行	
-设置	settings-open-folders	管理文件夹…	src/view.rs:10688	general_settings	触发后观察 open_folders_modal	待执行	
+设置	settings-open-folders	管理文件夹…	src/view.rs:10688	general_settings	触发后观察 open_folders_modal	GPUI 程序内	由设置打开同一文件夹管理弹层并关闭。
 设置	choose-font	font_button	src/view.rs:10709	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	autostart		src/view.rs:10741	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	tray		src/view.rs:10767	general_settings	触发后观察 set_tray_settings	候选 GUI	真实签名 App 连续开关五次，最后一个开关处于开启，隔离偏好以 JSON 核对
@@ -90,8 +90,8 @@
 设置	api-save-origins	保存来源	src/view.rs:11650	integration_settings	触发后观察 read_cors_origins / apply_api_config	待执行	
 设置	api-reference	收起接口列表 / 查看接口列表	src/view.rs:11671	integration_settings	触发后观察 可见状态、选值或目标页	待执行	
 弹层	diagnostics-close	关闭	src/view.rs:11867	diagnostics_layer	触发后观察 可见状态、选值或目标页	待执行	
-弹层	queue-remove	移出队列	src/view.rs:12145	queue_layer	触发后观察 confirm_queue_removal / guard_library_playback / remove_from_queue	待执行	
-弹层	queue-clear	清空队列	src/view.rs:12291	queue_layer	触发后观察 confirm_queue_removal	待执行	
+弹层	queue-remove	移出队列	src/view.rs:12145	queue_layer	触发后观察 confirm_queue_removal / guard_library_playback / remove_from_queue	GPUI 程序内	点击非当前行移除，只移除对应条目。
+弹层	queue-clear	清空队列	src/view.rs:12291	queue_layer	触发后观察 confirm_queue_removal	GPUI 程序内	点击清空，取消后保持两首，再确认才清空。确认框由 GPUI 测试平台回应。
 弹层	menu-play-next	排在当前曲目后	src/view.rs:12605	action_menu_layer	触发后观察 enqueue_track	待执行	
 弹层	menu-add-queue	添加到播放队列	src/view.rs:12613	action_menu_layer	触发后观察 enqueue_track	待执行	
 弹层	menu-rename	编辑曲目	src/view.rs:12622	action_menu_layer	触发后观察 open_track_editor	待执行	
@@ -232,10 +232,10 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
 系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。
 系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。
-曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	待执行	
+曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	GPUI 程序内	点击匿名史诗场景，三首缩为两首。
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
-曲库	folder-open	音乐文件夹	src/view.rs:4309	sidebar	打开隔离曲库目录管理	待执行	
+曲库	folder-open	音乐文件夹	src/view.rs:4309	sidebar	打开隔离曲库目录管理	GPUI 程序内	点击侧栏打开音乐文件夹弹层，经关闭动作返回曲库。
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7331	subtitle_page	打开原生文件面板、明确目录和分类并导入	候选 GUI	24 kHz 匿名 WAV 实际导入 epic
 字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI	首次识别「生成中」、重新识别「正在重新生成」，任务栏均为「字幕处理中」
 字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	待执行	
