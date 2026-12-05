@@ -443,7 +443,7 @@ fn transfer(
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc;
     use std::thread;
 
@@ -453,6 +453,33 @@ mod tests {
         local: "sample.onnx",
         bytes: 8,
     };
+
+    fn read_request_line(
+        reader: &mut BufReader<&mut TcpStream>,
+        line: &mut String,
+        deadline: std::time::Instant,
+    ) -> usize {
+        loop {
+            match reader.read_line(line) {
+                Ok(read) => return read,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "读取本地下载请求超时：{error}"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("读取本地下载请求失败：{error}"),
+            }
+        }
+    }
 
     fn serve(
         response: Vec<u8>,
@@ -477,16 +504,20 @@ mod tests {
                     Err(error) => panic!("接收下载请求失败：{error}"),
                 }
             };
+            stream.set_nonblocking(false).unwrap();
             stream
-                .set_read_timeout(Some(Duration::from_secs(3)))
+                .set_read_timeout(Some(Duration::from_millis(500)))
                 .unwrap();
+            let read_deadline = std::time::Instant::now() + Duration::from_secs(10);
             let mut reader = BufReader::new(&mut stream);
             let mut request = String::new();
-            reader.read_line(&mut request).unwrap();
+            read_request_line(&mut reader, &mut request, read_deadline);
             let mut line = String::new();
             loop {
                 line.clear();
-                if reader.read_line(&mut line).unwrap() == 0 || line.trim().is_empty() {
+                if read_request_line(&mut reader, &mut line, read_deadline) == 0
+                    || line.trim().is_empty()
+                {
                     break;
                 }
             }
