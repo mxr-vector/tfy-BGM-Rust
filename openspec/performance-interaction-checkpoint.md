@@ -235,3 +235,6 @@
 
 - `3d02efe` 已提交节目替换。本批用既有签名副本、隔离的真实 Qwen3 权重和 3.53 秒匿名 WAV 运行失败切换对照。坏模型明确失败，旧会话与记忆 ID 保留，仍正确产生一段文字。证据 `target/ux-perf/asr-rejected-switch-20261205/{tasks.jsonl,retained-model.srt}`，API 验证，错误原生呈现待验。
 - 实际 CLAP 和 ONNX Runtime 的程序内对照通过。手动生成 3 个匿名样本的声纹后，移调 5 半音、改速和谐波的 10.13 秒查询将同旋律对照列为「相似版本」83% 首位，其余两首各 22%。证据 `target/ux-perf/interaction-real_embedding_matches_transposed_version.log`，没有把已有「同一录音」结果当作跨版本复核。
+
+- `8cbd669` 已保存跨版本命中和失败模型切换。用临时配置复现导入运行库后声纹仍为 0、错误仍为缺库。仅在错误确为缺少运行库时清理提示和旧的尝试记录，重新按既有规则评估自动生成。修后从同一 GPUI 入口实际导入已有动态库，声纹达 3/3，旧提示消失。红／绿日志 `target/ux-perf/interaction-runtime_install_retries_previously_missing_embeddings{-before-fix,}.log`。
+- 新签名包 `target/ux-perf/TFY-BGM-UX-Perf-Runtime-Recovery.app` 已核对签名，并从实际入口加载一首匿名曲目。可执行文件 SHA-256 `c2e4d9d28a2237782232aa16ce6c0daceb8f3a268afd0ce9de32e09e5eafaff1`。格式、全目标离线检查、305 项工作区测试（6 项原有忽略）和 OpenSpec 严格校验均通过。修后原生鼠标路径需在既有授权会话复测。

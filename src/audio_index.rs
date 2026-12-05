@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 mod embedding;
 
 pub(crate) const EMBEDDING_DIR_NAME: &str = "sound-embedding";
+pub(crate) const EMBEDDING_RUNTIME_MISSING: &str = "跨版本识别需要安装通用推理库";
 
 const VERSION: u8 = 2;
 const RATE: u32 = 11_025;

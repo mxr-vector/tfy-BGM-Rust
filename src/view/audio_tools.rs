@@ -274,6 +274,16 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn resume_embeddings_after_runtime_install(&mut self, cx: &mut Context<Self>) {
+        if self.audio_tools.embedding_error.as_deref()
+            == Some(audio_index::EMBEDDING_RUNTIME_MISSING)
+        {
+            self.audio_tools.embedding_error = None;
+            self.audio_tools.embedding_revision = None;
+            self.poll_audio_tools(cx);
+        }
+    }
+
     fn start_embedding_backfill(&mut self, manual: bool, cx: &mut Context<Self>) {
         let revision = self.library.scan_revision();
         let tools = &mut self.audio_tools;
@@ -906,7 +916,7 @@ impl Workspace {
                         }),
                 )
                 .when_some(embedding_error, |panel, error| {
-                    let can_install = error == "跨版本识别需要安装通用推理库";
+                    let can_install = error == audio_index::EMBEDDING_RUNTIME_MISSING;
                     panel.child(
                         div()
                             .flex()

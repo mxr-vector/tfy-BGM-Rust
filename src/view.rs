@@ -9508,6 +9508,7 @@ impl Workspace {
                 }) {
                     self.subtitle_feedback = None;
                 }
+                self.resume_embeddings_after_runtime_install(cx);
                 self.speech_tools.refresh_model();
                 self.scan_asr_models(cx, false);
                 if self.asr_session.is_none()

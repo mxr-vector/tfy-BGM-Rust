@@ -17,7 +17,7 @@ use rodio::{Decoder, Source, buffer::SamplesBuffer, source::UniformSourceIterato
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{EMBEDDING_DIR_NAME, Query, RATE};
+use super::{EMBEDDING_DIR_NAME, EMBEDDING_RUNTIME_MISSING, Query, RATE};
 
 const MODEL_ID: &str = "clap-htsat-unfused";
 const MODEL_FILE: &str = "audio_model_quantized.onnx";
@@ -71,7 +71,7 @@ impl Analyzer {
         let runtime = match crate::library::sherpa::detect_runtime(&executable) {
             crate::library::sherpa::RuntimeStatus::Ready { path, .. } => path,
             crate::library::sherpa::RuntimeStatus::Missing(_) => {
-                return Err("跨版本识别需要安装通用推理库".into());
+                return Err(EMBEDDING_RUNTIME_MISSING.into());
             }
         };
         let library_name = if cfg!(target_os = "macos") {
