@@ -334,7 +334,6 @@ def main():
     if min(args.pairs, args.cycles, args.cooldown, args.task_timeout, args.child_physical_limit) < 1:
         parser.error("pair, cycle, timeout and limit values must be positive")
     output = args.results.resolve()
-    output.mkdir(parents=True)
     model = None
     if args.model_config:
         seed = json.loads(args.model_config.read_text())
@@ -352,6 +351,8 @@ def main():
             parser.error("expected the anonymous speech fixture")
     else:
         fixture = output / "fixture"
+    output.mkdir(parents=True)
+    if model is None:
         prepare_fixture(args.base_fixture, fixture)
     bundles = [("baseline", args.baseline.resolve()), ("candidate", args.candidate.resolve())]
     for pair in range(1, args.pairs + 1):
