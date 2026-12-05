@@ -109,7 +109,7 @@
 弹层	dialog-cancel	关闭 / 取消	src/view.rs:13384	dialog_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	选中匿名音频后，点确认弹层的取消，曲库保持三首。
 弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	GPUI 程序内	重新选同一份匿名 WAV，点确认导入后弹层关闭，曲库增加到四首。
 弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	在节目选曲器中选一首后取消，草稿保持零首。
-弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目；替换曲目的分支待执行
+弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目。替换分支通过 GPUI 程序内点击：在两首的停用节目中用 Gamma 替换第一首，保持该时段和第二行，再由保存按钮提交。 macOS 原生替换点击待验。
 设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	两次点击依次切换和恢复响度归一化偏好。
 设置	wall-custom	custom_name	src/view.rs:14350	wallpaper_settings	触发后观察 choose_custom_wallpaper	自动化部分	wallpaper_preserves_custom_video_path_and_display_preferences_after_reopening 与 oversized_local_wallpaper_fits_the_display_bitmap_budget；文件面板待 GUI
 设置	wall-reset-default	恢复默认	src/view.rs:14362	wallpaper_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	从渐变蓝点击恢复默认，壁纸偏好回到默认。
