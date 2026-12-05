@@ -224,7 +224,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
 曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	真实键盘五圈记录与单独的程序内两对采样已保留。后者每边五圈含大／小搜索及滚动，冷却 RSS 接近平台，物理回落结果方向不一致。
-导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	启动五对只有 GPUI 回调，Metal 时间均为 0；签名基线和候选各实点七入口五轮，70 个 Metal 呈现值，整体中位数 39.87→38.45 ms。启动首个可操作画面仍待测。
+导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	五对启动被动探针首个非零 Metal 时间中位数 526.41→561.77 ms；真实七入口各五轮，共 70 个呈现值。启动首次实际可操作时间仍待验。
 字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	旧签名候选实测往返保留字幕及实际歌词。新版加入「取消生成」，离线回归验证保存互斥、在途子进程结束及回收。新入口真实点击与模型重试仍待验。
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
