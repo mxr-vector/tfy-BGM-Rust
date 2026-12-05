@@ -109,4 +109,4 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 
 五项文件专项离线复跑通过，分别为五种格式的曲库导入、字幕媒体导入、FFmpeg 响度导出、字幕接口导出和五种参考音频导入。均使用程序内生成的匿名输入和临时输出。完整日志在 `target/ux-perf/fileio-regression.log`。
 
-字幕取消修复 `339ebf1` 的签名 App 程序内回归完成。一次匿名生成成功，重做时切页并取消，旧 SRT 字节和时间戳保留，实际识别子进程退出；重新启用后第三次成功。该回归使用确定性的匿名子进程替身和真实发布流程，真实 Qwen 模型仍使用先前独立的字幕性能试验作为证据。日志在 `target/ux-perf/subtitle-cancel-fixture-qa`。
+字幕取消修复 `339ebf1` 的签名 App 程序内回归完成。一次匿名生成成功，重做时切页并取消，旧 SRT 字节和时间戳保留，实际识别子进程退出；重新启用后第三次成功。该回归使用确定性的匿名子进程替身和真实发布流程，真实 Qwen 的性能见先前独立试验，使用真实模型时的取消待验。日志在 `target/ux-perf/subtitle-cancel-fixture-qa`。
