@@ -159,3 +159,6 @@
 
 - `31ebd5a` 已保存节目草稿和设置结果。本批五个 GPUI 流程通过，新增 20 行。曲目菜单覆盖队列插入／追加、循环设置与清除、实际移类与改名、取消导出、进入字幕和匿名曲目删除的取消／确认。节目选曲覆盖取消、加入两首和自动排列。语音模型页覆盖目录选择的取消及确认、高级选项和重新扫描。歌单只用匿名链接复验粘贴去重和移除。字幕分段验证选择、改动后取消不落盘，重新编辑增删并保存。五份原始日志在 `target/ux-perf/interaction-*.log`，对应 `track_menu_library_mutations`、`schedule_song_picker_and_arrange`、`model_folder_and_advanced`、`playlist_clipboard_and_remove`、`subtitle_segments_save_and_cancel`。
 - 当前 62 完整 GUI、13 部分 GUI、76 其他证据、2 受阻、107 待执行。音频索引试听复验中。已完成一分钟 UVR 两对，短音频按同一顺序运行，两者结果将单列。
+
+- `aa1d8f2` 已保存曲目、节目、模型、歌单、分段五条流程。本批音频索引验收通过，新增 6 行。取消启用后索引保持关闭，确认后索引三首 WAV；搜索选项可以收起和修改数量，选择器取消保持空闲，实际查询会排除同一路径的源音频，试听首条结果播放其对应曲目。重新扫描和关停索引皆验证。匿名 fixture 未使用麦克风。证据 `target/ux-perf/interaction-audio_index_and_search_options.log`。
+- 当前为完整 GUI 62、部分 GUI 13、其他证据 82、受阻 2、待执行 101。下一步继续曲库批量、壁纸、字幕待办，以及只需要隔离数据的文生语音操作。性能试验分钟档结束，短档即将完成。

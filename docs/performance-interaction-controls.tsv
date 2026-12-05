@@ -123,23 +123,23 @@
 节目单	schedule-cancel	取消	src/view.rs:15452	schedule_editor	触发后观察 cancel_schedule_edit	GPUI 程序内	匿名节目键入标题后点取消，显示未保存确认，草稿仍在。
 节目单	schedule-save	保存节目	src/view.rs:15458	schedule_editor	触发后观察 save_schedule_draft	候选 GUI	空名称显示错误；补名称、选匿名歌曲和自动排期后保存 1 个时段
 audio_tools	toggle-index-settings	收起索引管理 / 管理索引	src/view/audio_tools.rs:603	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	展开索引管理，显示重扫与关闭索引
-audio_tools	retry-index	重试失败文件 / 重新扫描文件	src/view/audio_tools.rs:626	audio_tools_page	触发后观察 poll_audio_tools	待执行	
+audio_tools	retry-index	重试失败文件 / 重新扫描文件	src/view/audio_tools.rs:626	audio_tools_page	触发后观察 poll_audio_tools	GPUI 程序内	在索引管理点重新扫描，完成后仍识别三首匿名曲目。
 audio_tools	toggle-index-failures	收起失败详情 / 查看失败详情	src/view/audio_tools.rs:642	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
-audio_tools	disable-index	关闭索引	src/view/audio_tools.rs:658	audio_tools_page	触发后观察 disable_audio_index	待执行	
-audio_tools	enable-index	启用音频索引	src/view/audio_tools.rs:679	audio_tools_page	触发后观察 enable_audio_index	候选 GUI	原生确认、进度、切页继续，1,803 个已索引，0 项失败
+audio_tools	disable-index	关闭索引	src/view/audio_tools.rs:658	audio_tools_page	触发后观察 disable_audio_index	GPUI 程序内	关闭索引后已载索引项归零，查询结束，启用状态清除。
+audio_tools	enable-index	启用音频索引	src/view/audio_tools.rs:679	audio_tools_page	触发后观察 enable_audio_index	候选 GUI	原生确认、进度、切页继续，1,803 个已索引，0 项失败 程序内补取消路径，取消确认后仍关闭，确认后建立三首匿名索引。
 audio_tools	reveal-hit-{rank}	在访达中显示	src/view/audio_tools.rs:809	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
-audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_page	触发后观察 play_key	待执行	
+audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_page	触发后观察 play_key	GPUI 程序内	选择匿名 Beta 作为输入，工作流排除同一源文件；点首项实际试听，开始播放该项曲目。
 audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	cancel-audio-embedding	取消生成声纹	src/view/audio_tools.rs:876	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio_tools_page	触发后观察 start_embedding_backfill	待执行	
 audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	待执行	
 audio_tools	finish-mic-query	结束并搜索	src/view/audio_tools.rs:944	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	cancel-mic-query	取消	src/view/audio_tools.rs:957	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
-audio_tools	pick-query-audio	选择音频文件…	src/view/audio_tools.rs:975	audio_tools_page	触发后观察 pick_query_audio	候选 GUI	原生文件选择器打开合成语音，命中同一录音 100%，位置 0:00
+audio_tools	pick-query-audio	选择音频文件…	src/view/audio_tools.rs:975	audio_tools_page	触发后观察 pick_query_audio	候选 GUI	原生文件选择器打开合成语音，命中同一录音 100%，位置 0:00 程序内补测试选择器取消，取消后没有启动新查询。
 audio_tools	record-query-audio	录一段声音	src/view/audio_tools.rs:983	audio_tools_page	触发后观察 record_search_audio	待执行	
-audio_tools	query-options	收起搜索选项 / 搜索选项	src/view/audio_tools.rs:992	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
-audio_tools	query-less	减少条数	src/view/audio_tools.rs:1014	audio_tools_page	触发后观察 set_query_limit	待执行	
-audio_tools	query-more	增加条数	src/view/audio_tools.rs:1022	audio_tools_page	触发后观察 set_query_limit	待执行	
+audio_tools	query-options	收起搜索选项 / 搜索选项	src/view/audio_tools.rs:992	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名索引建好后通过实际按钮展开并收起搜索设置。
+audio_tools	query-less	减少条数	src/view/audio_tools.rs:1014	audio_tools_page	触发后观察 set_query_limit	GPUI 程序内	点击后结果上限减少 1。
+audio_tools	query-more	增加条数	src/view/audio_tools.rs:1022	audio_tools_page	触发后观察 set_query_limit	GPUI 程序内	点击后结果上限增加 1，恢复至初始值。
 audio_tools	reveal-duplicate-{i}-{j}	在访达中显示	src/view/audio_tools.rs:1149	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/audio_tools.rs:1155	audio_tools_page	触发后观察 select_audio_copy	候选 GUI	真实选择与取消，跨页及跨组保留，最后一个文件无法选中且立即显示保护提示
 audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	旧版展开操作超时并采样。新签名候选两次打开 1,801 项，显示第 1 / 121 页，并可收起
