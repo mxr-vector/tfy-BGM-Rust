@@ -95,8 +95,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 | 基线及候选 App API | 2 |
 | 基线及候选系统采样 | 2 |
 | 基线及候选系统采样部分 | 1 |
-| GPUI 程序内 | 131 |
-| 待执行 | 33 |
+| GPUI 程序内 | 137 |
+| 待执行 | 27 |
 | 自动化部分 | 12 |
 | 阻塞 | 2 |
 | 总计 | 260 |
@@ -118,3 +118,6 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 通过真实 GPUI 快捷键在批量移动报告上复现回车无效。修复后同一场景回车关闭报告并将焦点还给曲库，后续批量删除的取消与确认均可操作。修复前后日志分别是 `target/ux-perf/interaction-library_category_batch_and_empty-before-fix.log` 和 `target/ux-perf/interaction-library_category_batch_and_empty.log`。项目离线回归通过 305 项，6 项项目原有忽略。新签名包 `target/ux-perf/TFY-BGM-UX-Perf-Report.app` 的实入口加载两首匿名曲目。报告的原生键盘复验仍待执行。
 
 后台批量导出随后复现了报告出现但键盘焦点仍在主区。焦点修复通过同一临时导出，报告自行取得焦点，回车关闭。分支最新调试包为 `target/ux-perf/TFY-BGM-UX-Perf-Report-Focus.app`，通过独立签名核对和匿名启动验证。原生报告交互仍未验。
+
+
+当前 260 项为 62 项完整原生 GUI、13 项部分原生 GUI、156 项其他证据（包含 GPUI 程序内、App API、结构及采样）、2 项明确受阻、27 项待执行。仍缺最新候选的首次实际可操作时刻、系统菜单和桌面歌词的原地点按、原生文件选择取消，以及模型安装／真实推理和权限依赖的分支。程序内签名包、原生采样和 GPUI 事件各自单列。完整条件未满足，优化分支留在本地。

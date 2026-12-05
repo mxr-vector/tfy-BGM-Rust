@@ -186,3 +186,7 @@
 
 - `b721139` 已保存曲库掉线与试听。本批补 12 行，字幕、设置和文生语音各口的运行库／ASR 取消控件在相应进度状态下真实点击，核对隔离取消令牌；本地包选择取消不启动安装，三个文生语音入口均到模型设置。检索结果与重复组验证真实控件发出的匿名路径请求，查询取消设置独立令牌。原始日志 `target/ux-perf/interaction-{local_model_cancel_controls,audio_index_and_search_options}.log`。无实际网络任务、运行库安装或 Finder 启动。
 - 当前完整 GUI 62、部分 GUI 13、其他证据 150、受阻 2、待执行 33。正在验证隔离模型文件与匿名分离产物的两条删除流程，两者均包含取消及确认。
+
+- `aeb2df4` 已保存取消令牌和匿名路径。本批增加 6 行，真实控件重新检查并分别取消／确认移除临时语音模型和匿名分离目录，原音频保留；损坏 WAV 触发实际索引失败，可展开／收起，声纹取消令牌生效，运行库路径请求被测试平台捕获。日志 `target/ux-perf/interaction-{remove_anonymous_model_files,remove_anonymous_separated_files,audio_failure_and_embedding_cancel,reveal_anonymous_runtime}.log`。
+- 当前是 62 完整 GUI、13 部分 GUI、156 其他证据、2 受阻、27 待执行。阶段分支和对照 `20c0eb2` 可通过 `target/ux-perf/handoff/` 内最新提交同名 bundle 和 SHA-256 复核，空仓库验证详情随包。实际调试入口使用 `TFY-BGM-UX-Perf-Report-Focus.app`。使用 `interaction-test-repro/` 的匿名环境复跑本轮控制。原分支工作树和已装 App 保持原状，没有推送或合并。
+- 下一个具体任务是在已授权且确认无新提示的真实签名测试会话中先测启动首个可操作时刻，再从曲库导入的原生文件面板执行取消和回到输入焦点，并补原地点 HUD 与菜单点选。另需独立、已核实可用的真实推理模型目录验证本地安装、加载、重做与取消。按现有要求不给原生操作发新批准卡。麦克风、登录项及原生 Finder 路径按保护范围保留。整套必要 UI、修复回归和性能条件完成以前分支只留本地。

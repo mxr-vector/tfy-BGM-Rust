@@ -46,7 +46,7 @@
 弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	测试窗口关闭时显示选择，勾选记忆后选退出，退出偏好更新。原生进程退出待验。
 弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	待执行	
 设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	模型设置页取消按钮使隔离安装令牌转为取消中。
-设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	待执行	
+设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型页向测试平台请求隔离路径，未调用 Finder。
 设置	sherpa-runtime-reinstall	重新安装	src/view.rs:9555	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
 设置	sherpa-runtime-install	一键安装	src/view.rs:9592	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
 设置	sherpa-runtime-import	导入本地包…	src/view.rs:9604	runtime_engine_card	触发后观察 import_sherpa_runtime_local	GPUI 程序内	点击本地包入口，测试选择器取消后没有启动安装。真实包导入待验。
@@ -101,7 +101,7 @@
 弹层	menu-reveal	在 Finder 中显示	src/view.rs:12669	action_menu_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	从匿名曲目菜单触发显示路径，测试平台收到所选曲目路径并收起菜单。Finder 未启动。
 弹层	menu-separate	分离中… / 分离人声与伴奏	src/view.rs:12682	action_menu_layer	触发后观察 process_track_audio	待执行	
 弹层	menu-generate-subtitle	生成字幕	src/view.rs:12696	action_menu_layer	触发后观察 open_subtitle_generation	GPUI 程序内	从曲目菜单进入字幕页并把该曲加入待生成列表。
-弹层	menu-delete-stems	删除分离产物	src/view.rs:12732	action_menu_layer	触发后观察 remove_separated_audio	待执行	
+弹层	menu-delete-stems	删除分离产物	src/view.rs:12732	action_menu_layer	触发后观察 remove_separated_audio	GPUI 程序内	曲目菜单对匿名分离清单显示删除，取消不删除，确认移除两份临时音轨并保留原始曲目。
 弹层	menu-trash	移到曲库回收站	src/view.rs:12754	action_menu_layer	触发后观察 trash_key	GPUI 程序内	匿名曲目先取消确认仍存在，再确认移入曲库临时回收站，曲库少一首。
 弹层	pick-{id}	name	src/view.rs:13057	dialog_layer	触发后观察 select_dialog_category	GPUI 程序内	在移动弹层选择史诗标签，类别选择更新，确认后曲目移入。
 弹层	loop-enabled		src/view.rs:13270	dialog_layer	触发后观察 可见状态、选值或目标页	自动化部分	three_second_loop_keeps_stereo_alignment_for_two_minutes 验证有声部循环；界面开关和落盘待 GUI
@@ -124,13 +124,13 @@
 节目单	schedule-save	保存节目	src/view.rs:15458	schedule_editor	触发后观察 save_schedule_draft	候选 GUI	空名称显示错误；补名称、选匿名歌曲和自动排期后保存 1 个时段
 audio_tools	toggle-index-settings	收起索引管理 / 管理索引	src/view/audio_tools.rs:603	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	展开索引管理，显示重扫与关闭索引
 audio_tools	retry-index	重试失败文件 / 重新扫描文件	src/view/audio_tools.rs:626	audio_tools_page	触发后观察 poll_audio_tools	GPUI 程序内	在索引管理点重新扫描，完成后仍识别三首匿名曲目。
-audio_tools	toggle-index-failures	收起失败详情 / 查看失败详情	src/view/audio_tools.rs:642	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+audio_tools	toggle-index-failures	收起失败详情 / 查看失败详情	src/view/audio_tools.rs:642	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	索引实际拒绝临时损坏 WAV，点击失败详情可展开再收起。
 audio_tools	disable-index	关闭索引	src/view/audio_tools.rs:658	audio_tools_page	触发后观察 disable_audio_index	GPUI 程序内	关闭索引后已载索引项归零，查询结束，启用状态清除。
 audio_tools	enable-index	启用音频索引	src/view/audio_tools.rs:679	audio_tools_page	触发后观察 enable_audio_index	候选 GUI	原生确认、进度、切页继续，1,803 个已索引，0 项失败 程序内补取消路径，取消确认后仍关闭，确认后建立三首匿名索引。
 audio_tools	reveal-hit-{rank}	在访达中显示	src/view/audio_tools.rs:809	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名检索首项的显示请求指向同一结果音频，测试平台未启动 Finder。
 audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_page	触发后观察 play_key	GPUI 程序内	选择匿名 Beta 作为输入，工作流排除同一源文件；点首项实际试听，开始播放该项曲目。
 audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际取消控件设置隔离任务令牌，保持查询不在执行状态。
-audio_tools	cancel-audio-embedding	取消生成声纹	src/view/audio_tools.rs:876	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+audio_tools	cancel-audio-embedding	取消生成声纹	src/view/audio_tools.rs:876	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实点取消生成声纹，已注入的隔离进度令牌变为取消。真实声纹工作器待验。
 audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio_tools_page	触发后观察 start_embedding_backfill	待执行	
 audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	待执行	
 audio_tools	finish-mic-query	结束并搜索	src/view/audio_tools.rs:944	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
@@ -162,10 +162,10 @@ speech_tools	speech-models-open-settings	打开模型设置	src/view/speech_tool
 speech_tools	install-tts-from-models	补齐模型 / 下载模型	src/view/speech_tools.rs:1030	speech_models_panel	触发后观察 install_speech_model	待执行	
 speech_tools	prepare-tts-from-models	修复运行环境 / 准备运行环境	src/view/speech_tools.rs:1042	speech_models_panel	触发后观察 prepare_speech_runtime	待执行	
 speech_tools	release-tts-model	释放模型	src/view/speech_tools.rs:1050	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	check-tts-files	重新检查	src/view/speech_tools.rs:1061	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	check-tts-files	重新检查	src/view/speech_tools.rs:1061	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际检查控件可重新扫描临时不完整模型目录，保留匿名标记。
 speech_tools	open-tts-directory	模型目录	src/view/speech_tools.rs:1070	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型目录按钮创建隔离的 tts 子目录并向测试平台发出显示路径请求。
 speech_tools	toggle-tts-source	下载源	src/view/speech_tools.rs:1085	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过模型面板实际入口打开下载源编辑。
-speech_tools	remove-tts-model	移除文件	src/view/speech_tools.rs:1095	speech_models_panel	触发后观察 confirm_remove_speech_model	待执行	
+speech_tools	remove-tts-model	移除文件	src/view/speech_tools.rs:1095	speech_models_panel	触发后观察 confirm_remove_speech_model	GPUI 程序内	临时模型移除确认取消后文件仍在，再确认删除后临时模型目录消失，模型根保留。
 speech_tools	save-tts-source	保存	src/view/speech_tools.rs:1119	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	保存匿名 .invalid 地址并看到保存提示，没有发出请求。
 speech_tools	reset-tts-source	恢复默认	src/view/speech_tools.rs:1125	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	点恢复默认后反馈出现，临时自定义地址清除。
 speech_tools	open-tts-source	访问下载源	src/view/speech_tools.rs:1131	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际按钮向测试平台发出保存的匿名 URL，未启动浏览器。
