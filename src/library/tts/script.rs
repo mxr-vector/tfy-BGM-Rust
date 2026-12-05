@@ -11,7 +11,8 @@ const MAX_SENTENCES_PER_CHUNK: usize = 3;
 pub(super) const MAX_SECONDS: f64 = 30.0 * 60.0;
 const MAX_MS: u64 = 30 * 60 * 1000;
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Format {
     #[default]
     Txt,

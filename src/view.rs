@@ -546,6 +546,9 @@ impl Workspace {
             if let Err(error) = this.library.flush_preferences() {
                 eprintln!("{error}");
             }
+            if let Err(error) = this.speech_tools.flush_draft() {
+                eprintln!("{error}");
+            }
             async {}
         });
 
@@ -4006,7 +4009,7 @@ impl Workspace {
         }
         focused
             || self.playlist_tools.any_field_focused(window, cx)
-            || self.speech_tools.any_field_focused(window, cx)
+            || (self.view == AppView::Speech && self.speech_tools.any_field_focused(window, cx))
     }
 
     fn toast_layer(&self) -> Option<gpui::AnyElement> {
@@ -4081,6 +4084,9 @@ impl Workspace {
         self.set_track_page(false);
         self.action_menu = None;
         self.folder_menu = None;
+        if self.view == AppView::Speech && page != AppView::Speech {
+            self.speech_tools.cancel_script_composition(cx);
+        }
         self.view = page;
         if page == AppView::Subtitles {
             self.refresh_sherpa_status();
