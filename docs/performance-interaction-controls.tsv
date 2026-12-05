@@ -17,8 +17,8 @@
 曲库与导航	batch-export	导出	src/view.rs:5109	batch_bar	触发后观察 export_selected	GPUI 程序内	在两首选中时先取消目标选择，再选临时目录导出两份真实文件并显示报告。 后台完成后报告自行获焦，能够用回车关闭。
 曲库与导航	batch-trash	移到曲库回收站	src/view.rs:5112	batch_bar	触发后观察 trash_keys / selected_keys	GPUI 程序内	两首匿名曲目批量移入临时回收站。取消后仍三首，确认后只剩一首。
 曲库与导航	batch-clear	取消选择	src/view.rs:5124	batch_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击取消选择后选中集合清空。
-曲库与导航	library-recovery-folders	管理音乐文件夹… / 添加文件夹…	src/view.rs:5164	library_recovery_actions	触发后观察 open_folders_modal / add_library_folders	待执行	
-曲库与导航	library-retry	重新扫描	src/view.rs:5189	library_recovery_actions	触发后观察 rescan	待执行	
+曲库与导航	library-recovery-folders	管理音乐文件夹… / 添加文件夹…	src/view.rs:5164	library_recovery_actions	触发后观察 open_folders_modal / add_library_folders	GPUI 程序内	临时移走匿名曲库后从恢复提示打开已配置的文件夹管理，不触及原用户目录。
+曲库与导航	library-retry	重新扫描	src/view.rs:5189	library_recovery_actions	触发后观察 rescan	GPUI 程序内	复位同一临时目录，点重新扫描后重新连通并加载三首。
 曲库与导航	library-empty-action	label	src/view.rs:5301	song_list	触发后观察 clear_search / import_files	GPUI 程序内	从匿名无收藏的空状态点击主操作，返回整库并恢复三首。
 字幕	cancel-segment-edit	取消	src/view.rs:6562	segment_editor_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	添加并输入草稿后点取消，编辑器关闭且匿名字幕文件逐字节保留。
 字幕	add-subtitle-segment	添加分段	src/view.rs:6611	segment_editor_page	触发后观察 add_segment	GPUI 程序内	点添加后列表增一，给新增行录入文本并保存，文件读回正确。
@@ -163,7 +163,7 @@ speech_tools	install-tts-from-models	补齐模型 / 下载模型	src/view/speech
 speech_tools	prepare-tts-from-models	修复运行环境 / 准备运行环境	src/view/speech_tools.rs:1042	speech_models_panel	触发后观察 prepare_speech_runtime	待执行	
 speech_tools	release-tts-model	释放模型	src/view/speech_tools.rs:1050	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	check-tts-files	重新检查	src/view/speech_tools.rs:1061	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	open-tts-directory	模型目录	src/view/speech_tools.rs:1070	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	open-tts-directory	模型目录	src/view/speech_tools.rs:1070	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型目录按钮创建隔离的 tts 子目录并向测试平台发出显示路径请求。
 speech_tools	toggle-tts-source	下载源	src/view/speech_tools.rs:1085	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过模型面板实际入口打开下载源编辑。
 speech_tools	remove-tts-model	移除文件	src/view/speech_tools.rs:1095	speech_models_panel	触发后观察 confirm_remove_speech_model	待执行	
 speech_tools	save-tts-source	保存	src/view/speech_tools.rs:1119	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	保存匿名 .invalid 地址并看到保存提示，没有发出请求。
@@ -181,7 +181,7 @@ speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.
 speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	待执行	
 speech_tools	save-tts-wav	保存 WAV…	src/view/speech_tools.rs:1670	speech_delivery_bar	触发后观察 save_speech	候选 GUI	同「试听、停止试听与保存」的原生保存按钮。24 kHz／5.897 秒 PCM WAV 已留档且与后续导入的文件 SHA-256 相同。
 speech_tools	toggle-tts-preview	停止试听 / 试听	src/view/speech_tools.rs:1677	speech_delivery_bar	触发后观察 preview_speech	候选 GUI	同「试听、停止试听与保存」，真实点击后按钮切换为停止试听。
-speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	speech_delivery_bar	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	speech_delivery_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	已导入参考音频和内置测试音色各有一次试听，点实际停止按钮均移除预览实例。
 speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	待执行	
 speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	待执行	
 speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	候选 GUI	实际取消显示「语音任务已取消」；可立即重新合成
@@ -192,10 +192,10 @@ speech_tools	more-edge-voices	显示更多音色	src/view/speech_tools.rs:1879	s
 speech_tools	finish-tts-reference	结束录音	src/view/speech_tools.rs:1943	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	cancel-tts-record	取消	src/view/speech_tools.rs:1956	speech_voice_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	ref-mode		src/view/speech_tools.rs:1970	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	在本地模型音色面板切换内置与自定义方式，回切后状态恢复。
-speech_tools	play-builtin-reference	试听参考音色	src/view/speech_tools.rs:2054	speech_voice_panel	触发后观察 preview_speech	待执行	
+speech_tools	play-builtin-reference	试听参考音色	src/view/speech_tools.rs:2054	speech_voice_panel	触发后观察 preview_speech	GPUI 程序内	用匿名 WAV 注入内置角色的测试引用，从实际控件启动试听引擎，保持应用静音。
 speech_tools	record-tts-reference	录制参考音频	src/view/speech_tools.rs:2077	speech_voice_panel	触发后观察 start_speech_recording	待执行	
 speech_tools	import-tts-reference	导入参考音频…	src/view/speech_tools.rs:2085	speech_voice_panel	触发后观察 import_speech_reference	GPUI 程序内	先取消且引用保持空；选择 8 秒匿名 WAV 后完成实际参考音频准备，显示导入名称。
-speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092	speech_voice_panel	触发后观察 preview_speech	待执行	
+speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092	speech_voice_panel	触发后观察 preview_speech	GPUI 程序内	导入匿名 WAV 后点参考音频试听，真实试听引擎建立预览，保持应用静音。
 导航	library	音乐库	src/view.rs:4068	sidebar	曲库回到当前列表	候选 GUI	导入前 1802 首；口播导入后 1803 首
 导航	favorites	我的收藏	src/view.rs:4068	sidebar	无收藏显示空状态	候选 GUI	匿名曲目加入后为 1 首，移除后为空并显示反馈
 导航	schedule	节目单	src/view.rs:4068	sidebar	打开时间轴	候选 GUI	时间轴、本地时间、0 个节目及新增入口可见

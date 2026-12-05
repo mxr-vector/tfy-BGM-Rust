@@ -180,3 +180,6 @@
 
 - `e62a1fe` 已保存歌单分页和最小窗口证据。本批模型设置和输出流程均通过，新增 11 行。模型完整性控件检查临时目录，验证恢复标记、保存／还原匿名镜像、选择 WAV 取消和确认、清空及停用匿名工作器。输出默认路由点击静音／启停、滑块拖动，播放页打开并关闭诊断。识别替身返回空分段，未访问真实模型、未改系统输出。日志 `target/ux-perf/interaction-{model_checks_and_wav_session,output_controls_and_diagnostics}.log`。
 - 当前为完整 GUI 62、部分 GUI 13、其他证据 132、受阻 2、待执行 51。继续临时曲库恢复、参考音频试听与不依赖外部权限的行为。
+
+- `101b45f` 已保存模型维护及输出控件。本批增加 6 行，验证临时曲库掉线后管理入口及恢复扫描，并从实际声音入口启动导入引用和匿名内置替身的试听、停止及模型路径请求。应用保持静音，无麦克风与 Finder 调用。原始日志 `target/ux-perf/interaction-{library_recovery,tts_local_source_and_reference}.log`。本地复跑补丁与同一匿名合成音已放入 `target/ux-perf/handoff/interaction-test-repro/`，两个补丁通过干净基线的 apply 检查。
+- 当前为完整 GUI 62、部分 GUI 13、其他证据 138、受阻 2、待执行 45。仍可补匿名取消令牌验证。模型下载、真实硬件、Finder 与系统状态仍按原边界记录。
