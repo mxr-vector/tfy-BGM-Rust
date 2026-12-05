@@ -170,11 +170,11 @@ speech_tools	save-tts-source	保存	src/view/speech_tools.rs:1119	speech_models_
 speech_tools	reset-tts-source	恢复默认	src/view/speech_tools.rs:1125	speech_models_panel	触发后观察 set_speech_source	待执行	
 speech_tools	open-tts-source	访问下载源	src/view/speech_tools.rs:1131	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	edit-speech-text	编辑脚本	src/view/speech_tools.rs:1251	speech_script_panel	触发后观察 edit_speech_text	待执行	
-speech_tools	paste-tts-text	粘贴文字	src/view/speech_tools.rs:1261	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	import-tts-text	导入文件…	src/view/speech_tools.rs:1280	speech_script_panel	触发后观察 choose_speech_text	待执行	
-speech_tools	speech-preview-toggle	收起分段 / 预览分段	src/view/speech_tools.rs:1288	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
-speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	候选 GUI 部分	切 SRT 显示无效时间码错误，切回 TXT 即恢复；LRC 待单独验证
-speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:1334	speech_script_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	paste-tts-text	粘贴文字	src/view/speech_tools.rs:1261	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	GPUI 测试剪贴板粘贴匿名脚本，文本内容正确。
+speech_tools	import-tts-text	导入文件…	src/view/speech_tools.rs:1280	speech_script_panel	触发后观察 choose_speech_text	GPUI 程序内	受控文件选择器取消后原文保留，选择匿名 LRC 后读入 24 段。原生面板待验。
+speech_tools	speech-preview-toggle	收起分段 / 预览分段	src/view/speech_tools.rs:1288	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名 LRC 分段预览可展开，滚动后返回并可收起。
+speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	候选 GUI 部分	切 SRT 显示无效时间码错误，切回 TXT 即恢复；LRC 待单独验证 匿名 LRC 从导入入口识别为分段格式。手动点选 LRC 的原生交互待验。
+speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:1334	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过 GPUI 滚轮滚到控件，点击后可见分段数量增加。
 speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	待执行	文生语音布局可见；此控件尚未单击
 speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
 speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	待执行	
@@ -231,7 +231,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
 系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。
-系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。
+系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。 另用 GPUI 测试窗口验证实际样式按钮、独立关闭事件及 HUD 关闭。单独关闭样式保留 HUD；关闭 HUD 清除启用偏好。ASR 使用匿名空结果子进程，真实 macOS 点击和穿透仍待验。
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	GPUI 程序内	点击匿名史诗场景，三首缩为两首。
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
