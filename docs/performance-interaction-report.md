@@ -82,7 +82,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 | 证据 | 行数 |
 | --- | ---: |
 | 候选 App API | 1 |
-| 候选 GUI | 57 |
+| 候选 GUI | 59 |
 | 候选 GUI＋AppKit | 1 |
 | 候选 GUI 部分 | 12 |
 | 基线 GUI | 2 |
@@ -91,9 +91,14 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 | 基线及候选 App API | 2 |
 | 基线及候选系统采样 | 2 |
 | 基线及候选系统采样部分 | 1 |
-| 待执行 | 168 |
-| 自动化部分 | 10 |
+| 待执行 | 164 |
+| 自动化部分 | 12 |
 | 阻塞 | 2 |
 | 总计 | 260 |
 
 参见 [内存验收记录](performance-interaction-memory.md)。
+
+
+## 文件权限回查
+
+原生文件面板保存的匿名语音和随后经原生导入口播面板复制的 WAV 字节一致，经 ffprobe 复核为 PCM、24 kHz、5.897 秒。音频检索也已从真实文件入口选择该匿名 WAV，返回同一录音 100%。现有日志未发现这几个用例的文件权限拒绝。已记录的 30 秒超时发生在展开大重复组，线程采样指向界面构造。曲库导入、曲目音频导出和字幕文件面板取消的原生用例仍缺结果，当前无法把此前出现的 macOS 权限提示归到任何具体测试动作。文件读写复测继续用工作树匿名输入和临时输出。

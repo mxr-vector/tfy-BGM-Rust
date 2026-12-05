@@ -1,7 +1,7 @@
 区域	控件或交互	可见文案	入口源码	渲染段	验收观察	证据	结果或界限
 曲库与导航	search-clear	清除搜索	src/view.rs:4469	topbar	触发后观察 clear_search	待执行	
 曲库与导航	open-library-search	搜索曲库	src/view.rs:4499	topbar	触发后观察 focus_search	待执行	
-曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	待执行	
+曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	自动化部分	离线 imports_scans_and_updates_metadata_across_five_formats 验证程序内复制与扫描；原生曲库导入面板待验。
 曲库与导航	tool-config	设置	src/view.rs:4526	topbar	触发后观察 open_settings	候选 GUI	真实设置打开
 曲库与导航	hero-play	播放全部	src/view.rs:4618	main_column	触发后观察 play_key	待执行	
 曲库与导航	hero-shuffle	随机试听	src/view.rs:4631	main_column	触发后观察 guard_library_playback / smart_pick_start / play_key	待执行	
@@ -97,7 +97,7 @@
 弹层	menu-rename	编辑曲目	src/view.rs:12622	action_menu_layer	触发后观察 open_track_editor	待执行	
 弹层	menu-move	移动到分类	src/view.rs:12632	action_menu_layer	触发后观察 default_import_target	待执行	
 弹层	menu-loop	编辑 A/B 循环点	src/view.rs:12648	action_menu_layer	触发后观察 open_loop_editor	待执行	
-弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	待执行	
+弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	自动化部分	离线 ffmpeg_export_reaches_all_loudness_targets 和导出保留来源测试通过；曲目菜单与原生目标面板待验。
 弹层	menu-reveal	在 Finder 中显示	src/view.rs:12669	action_menu_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	menu-separate	分离中… / 分离人声与伴奏	src/view.rs:12682	action_menu_layer	触发后观察 process_track_audio	待执行	
 弹层	menu-generate-subtitle	生成字幕	src/view.rs:12696	action_menu_layer	触发后观察 open_subtitle_generation	待执行	
@@ -179,8 +179,8 @@ speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.
 speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
 speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	待执行	
 speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	待执行	
-speech_tools	save-tts-wav	保存 WAV…	src/view/speech_tools.rs:1670	speech_delivery_bar	触发后观察 save_speech	待执行	
-speech_tools	toggle-tts-preview	停止试听 / 试听	src/view/speech_tools.rs:1677	speech_delivery_bar	触发后观察 preview_speech	待执行	
+speech_tools	save-tts-wav	保存 WAV…	src/view/speech_tools.rs:1670	speech_delivery_bar	触发后观察 save_speech	候选 GUI	同「试听、停止试听与保存」的原生保存按钮。24 kHz／5.897 秒 PCM WAV 已留档且与后续导入的文件 SHA-256 相同。
+speech_tools	toggle-tts-preview	停止试听 / 试听	src/view/speech_tools.rs:1677	speech_delivery_bar	触发后观察 preview_speech	候选 GUI	同「试听、停止试听与保存」，真实点击后按钮切换为停止试听。
 speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	speech_delivery_bar	触发后观察 可见状态、选值或目标页	待执行	
 speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	待执行	
 speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	待执行	
