@@ -116,18 +116,52 @@ def prepare(root):
 
 METAL_HOOK = r"""
 #[cfg(target_os = "macos")]
-type FrameProbeObserver = Box<dyn FnOnce(f64) + Send>;
+pub(crate) struct FrameProbeObserver {
+    finished: std::sync::atomic::AtomicBool,
+    callback: Box<dyn Fn(f64) + Send + Sync>,
+}
+
+#[cfg(target_os = "macos")]
+impl FrameProbeObserver {
+    fn finished(&self) -> bool {
+        self.finished.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn presented(&self, time: f64) {
+        if time.is_finite() && time > 0.0
+            && !self.finished.swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            (self.callback)(time);
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 thread_local! {
-    pub(crate) static FRAME_PROBE_OBSERVER: std::cell::RefCell<Option<FrameProbeObserver>> =
+    static FRAME_PROBE_OBSERVER: std::cell::RefCell<Option<std::sync::Arc<FrameProbeObserver>>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Observes the presentation timestamp of the next drawable in the test view.
 #[cfg(target_os = "macos")]
-pub fn observe_next_probe_drawable(observer: impl FnOnce(f64) + Send + 'static) {
-    FRAME_PROBE_OBSERVER.with(|next| *next.borrow_mut() = Some(Box::new(observer)));
+pub(crate) fn pending_frame_probe() -> Option<std::sync::Arc<FrameProbeObserver>> {
+    FRAME_PROBE_OBSERVER.with(|slot| {
+        let mut next = slot.borrow_mut();
+        if next.as_ref().is_some_and(|observer| observer.finished()) {
+            *next = None;
+        }
+        next.clone()
+    })
+}
+
+/// Observes the first nonzero presentation timestamp among subsequent normal drawables.
+#[cfg(target_os = "macos")]
+pub fn observe_next_probe_drawable(observer: impl Fn(f64) + Send + Sync + 'static) {
+    FRAME_PROBE_OBSERVER.with(|next| {
+        *next.borrow_mut() = Some(std::sync::Arc::new(FrameProbeObserver {
+            finished: std::sync::atomic::AtomicBool::new(false),
+            callback: Box::new(observer),
+        }));
+    });
 }
 
 /// Returns the media host time used by Metal presentation timestamps.
@@ -144,18 +178,18 @@ pub fn probe_media_time() -> f64 {
 
 def prepare_metal(gpui):
     library = gpui / "src" / "gpui.rs"
-    if "FRAME_PROBE_OBSERVER" in library.read_text():
+    code = library.read_text()
+    if "pending_frame_probe" in code:
         return
+    if "FRAME_PROBE_OBSERVER" in code:
+        raise ValueError(f"use an unmodified GPUI copy at {gpui}")
     renderer = gpui / "src" / "platform" / "mac" / "metal_renderer.rs"
     rewrite(renderer, [
         (
             "                    if self.presents_with_transaction {",
-            """                    if let Some(observer) = crate::FRAME_PROBE_OBSERVER.with(|next| next.take()) {
-                        let observer = Mutex::new(Some(observer));
+            """                    if let Some(observer) = crate::pending_frame_probe() {
                         let block = ConcreteBlock::new(move |drawable: &metal::DrawableRef| {
-                            if let Some(observer) = observer.lock().take() {
-                                observer(drawable.presented_time());
-                            }
+                            observer.presented(drawable.presented_time());
                         }).copy();
                         drawable.add_presented_handler(&block);
                     }
