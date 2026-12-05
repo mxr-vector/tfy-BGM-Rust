@@ -57,7 +57,7 @@
 设置	asr-download	补齐下载 / 下载模型	src/view.rs:9981	asr_model_card	触发后观察 start_model_download	待执行	
 设置	asr-clear-remembered	清除启动恢复	src/view.rs:10077	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	设置匿名会话恢复标记，再点击清除，临时偏好中的恢复标记移除。
 设置	asr-check-files	检查完整性	src/view.rs:10120	asr_model_card	触发后观察 scan_asr_models	GPUI 程序内	点击实际控件对隔离空模型目录重新核对，扫描返回且 UI 不进入下载。
-设置	asr-redownload	重新下载	src/view.rs:10132	asr_model_card	触发后观察 confirm_model_redownload	待执行	
+设置	asr-redownload	重新下载	src/view.rs:10132	asr_model_card	触发后观察 confirm_model_redownload	GPUI 程序内	有一个已识别的临时模型文件时，从模型设置打开重新下载确认并取消。未产生下载任务，文件内容、目录和复查计数均保留。实际确认下载及替换待验。
 设置	asr-folder-choose	更改目录…	src/view.rs:10176	model_directory_card	触发后观察 choose_asr_directory	GPUI 程序内	测试平台先取消，模型目录保持原值；随后选择临时空目录并核对新路径。无模型下载。
 设置	asr-folder-open	在访达中显示	src/view.rs:10187	model_directory_card	触发后观察 open_asr_directory	GPUI 程序内	模型页点在访达中显示，测试平台收到匿名模型根路径。Finder 未启动。
 设置	asr-folder-reset	恢复默认	src/view.rs:10199	model_directory_card	触发后观察 apply_asr_directory	待执行	
