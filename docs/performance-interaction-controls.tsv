@@ -51,9 +51,9 @@
 设置	sherpa-runtime-install	一键安装	src/view.rs:9592	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
 设置	sherpa-runtime-import	导入本地包…	src/view.rs:9604	runtime_engine_card	触发后观察 import_sherpa_runtime_local	GPUI 程序内	点击本地包入口，测试选择器取消后没有启动安装。真实包导入待验。
 设置	asr-download-cancel	正在取消 / 取消下载	src/view.rs:9871	asr_model_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型设置页所选下载的取消按钮实际改变独立 ASR 下载令牌。
-设置	asr-enabling	启用中…	src/view.rs:9902	asr_model_card	触发后观察 可见状态、选值或目标页	待执行	
+设置	asr-enabling	启用中…	src/view.rs:9902	asr_model_card	触发后观察 可见状态、选值或目标页	候选 GUI（原生）	2026-12-05 模型文件完整但未启用时点「启用模型」：徽标变为「启用中」，说明「正在启动 Qwen3-ASR 0.6B，请稍候…」，同时「启用模型」「检查完整性」「重新下载」「更改目录」「恢复默认」全部禁用，连续第二次点击不会发起第二个任务；完成后徽标回到「已启用」、按钮恢复为「停用」并提示「语音识别模型已启用」。失败后的提示与重试入口本轮未构造失败，未验。
 设置	asr-unload	停用	src/view.rs:9921	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	点停用结束匿名子进程并清除启动恢复设置。
-设置	asr-enable-default	启用模型	src/view.rs:9936	asr_model_card	触发后观察 load_asr_model	候选 GUI 部分	2026-12-05 在隔离模型目录完成真实下载并自动启用，状态显示「已启用 · 用于字幕与桌面歌词（重启恢复）」，点「检查完整性」提示 9 个文件的名称和大小均符合清单。尚未用短匿名 WAV 跑一次真实识别产出字幕，本行仍缺该证据。
+设置	asr-enable-default	启用模型	src/view.rs:9936	asr_model_card	触发后观察 load_asr_model	候选 GUI（原生）	2026-12-05 在隔离模型目录完成真实下载并自动启用，「检查完整性」提示 9 个文件的名称和大小均符合清单；随后用系统合成语音生成的匿名 WAV（16 kHz／3.53 秒）走直接识别，真实 Qwen3-ASR 产出 1 段字幕，SRT 文本「听风吟匿名语音测试样本，第一句。」与合成语音内容一致。
 设置	asr-download	补齐下载 / 下载模型	src/view.rs:9981	asr_model_card	触发后观察 start_model_download	候选 GUI（原生）	2026-12-05 从缺文件的隔离模型目录触发真实下载：界面显示「下载中 1/9 · conv_frontend.onnx · 35.9 / 941.3 MiB」与「取消下载」，约 2 分钟下完 9 个文件共 941 MiB，完整性校验通过后才标已启用。中断保护旧文件仍只有既有自动化覆盖，本轮未在真实下载中打断。
 设置	asr-clear-remembered	清除启动恢复	src/view.rs:10077	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	设置匿名会话恢复标记，再点击清除，临时偏好中的恢复标记移除。
 设置	asr-check-files	检查完整性	src/view.rs:10120	asr_model_card	触发后观察 scan_asr_models	GPUI 程序内	点击实际控件对隔离空模型目录重新核对，扫描返回且 UI 不进入下载。
@@ -169,11 +169,11 @@ speech_tools	remove-tts-model	移除文件	src/view/speech_tools.rs:1095	speech_
 speech_tools	save-tts-source	保存	src/view/speech_tools.rs:1119	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	保存匿名 .invalid 地址并看到保存提示，没有发出请求。
 speech_tools	reset-tts-source	恢复默认	src/view/speech_tools.rs:1125	speech_models_panel	触发后观察 set_speech_source	GPUI 程序内	点恢复默认后反馈出现，临时自定义地址清除。
 speech_tools	open-tts-source	访问下载源	src/view/speech_tools.rs:1131	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际按钮向测试平台发出保存的匿名 URL，未启动浏览器。
-speech_tools	edit-speech-text	编辑脚本	src/view/speech_tools.rs:1251	speech_script_panel	触发后观察 edit_speech_text	待执行	
+speech_tools	edit-speech-text	编辑脚本	src/view/speech_tools.rs:1251	speech_script_panel	触发后观察 edit_speech_text	候选 GUI（原生）	2026-12-05 从文生语音页「输入文字」打开真实编辑弹层（AX 可见的 attached dialog，含文本框与「取消」「保存」按钮），键盘输入落入文本框确认焦点；点「保存」后脚本提交为「TXT · 1 段」，再点「生成语音」得到「生成结果 · WAV · 24000 Hz · 2.0 秒」；重新打开编辑器输入无关文本后点「取消」，脚本与已生成结果均保持原样。观察：文本框会吃掉 Tab，无法用 Tab 把焦点移到按钮；保存的脚本按 14 字符计（含两次 Tab 与换行）。
 speech_tools	paste-tts-text	粘贴文字	src/view/speech_tools.rs:1261	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	GPUI 测试剪贴板粘贴匿名脚本，文本内容正确。
 speech_tools	import-tts-text	导入文件…	src/view/speech_tools.rs:1280	speech_script_panel	触发后观察 choose_speech_text	GPUI 程序内	受控文件选择器取消后原文保留，选择匿名 LRC 后读入 24 段。原生面板待验。
 speech_tools	speech-preview-toggle	收起分段 / 预览分段	src/view/speech_tools.rs:1288	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名 LRC 分段预览可展开，滚动后返回并可收起。
-speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	候选 GUI 部分	切 SRT 显示无效时间码错误，切回 TXT 即恢复；LRC 待单独验证 匿名 LRC 从导入入口识别为分段格式。手动点选 LRC 的原生交互待验。
+speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_panel	触发后观察 可见状态、选值或目标页	候选 GUI（原生）	2026-12-05 在文生语音页手动点「LRC」：纯文本脚本立即报「请输入 1–5000 段合成文本」并在交付区提示「请修正脚本中的格式问题。」；点「修正脚本」在真实编辑弹层输入两行带时间码的 LRC 并保存，错误消除、状态变为「LRC · 2 段 · 40 字符」；点「预览分段」显示两段（0.00–2.00 s、2.00 s），上次生成结果保留。
 speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:1334	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过 GPUI 滚轮滚到控件，点击后可见分段数量增加。
 speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	GPUI 程序内	用隔离音色目录从第二步打开音色面板，点选后面板收起。
 speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
@@ -225,7 +225,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
 曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	真实键盘五圈记录与单独的程序内两对采样已保留。后者每边五圈含大／小搜索及滚动，冷却 RSS 接近平台，物理回落结果方向不一致。
 导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	候选 GUI＋外部计时	2026-12-05 外部计时（进程启动→真实点击搜索框→输入 Alpha→截图确认筛到 1 首）：候选 2.278–2.928 s、基线 2.285–2.899 s，两组完全重叠；每轮约 1.1–1.5 s 是工具送出首次点击前的固定开销，不能据此宣称快慢。基线包无源码身份标记，本轮未复核其对应 20c0eb2。
-字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	旧签名候选 GUI 已确认往返保留字幕及歌词。新版签名程序内用匿名识别替身验证重做时切页、取消活跃子进程、原 SRT 字节和时间戳保留、重新启用及再次生成。点击新版按钮与真实模型下的取消仍待验。
+字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI（原生）	2026-12-05 用真实 Qwen3-ASR 对 86 秒匿名合成语音生成字幕：显示「正在识别第 3/8 段…」与「取消生成」，切到音乐库再返回后任务已完成，共 8 段且文本与合成语音一致；再次生成并在 1.2 秒后点「取消生成」，提示「已取消字幕生成。重新启用识别模型后即可再试。」，进程表无残留识别子进程，磁盘记录仍为 8 段且 updated 为空（旧 SRT 不变）；重新启用模型后再生成成功，回到播放页歌词标签可见逐字高亮与「已生成…共 8 段」。观察：取消会把识别模型卸载，需要重新启用。
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	GPUI 程序内	GPUI 测试窗口精确缩至 1020×680，能打开字体、滚动到壁纸填充选项并关闭设置。原生拖动和外观仍待验。
