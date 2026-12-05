@@ -354,6 +354,7 @@ pub struct Workspace {
     asr_text: Option<String>,
     separating: HashSet<String>,
     subtitle_progress: Option<(String, String)>,
+    subtitle_control: Option<Arc<subtitle_generation::Control>>,
     subtitle_feedback: Option<(String, String)>,
     api_token_field: Entity<TextField>,
     api_cors_field: Entity<TextField>,
@@ -665,6 +666,7 @@ impl Workspace {
             asr_text: None,
             separating: HashSet::new(),
             subtitle_progress: None,
+            subtitle_control: None,
             subtitle_feedback: None,
             api_token_field,
             api_cors_field,
@@ -1886,18 +1888,27 @@ impl Workspace {
                         })
                         .transpose()?;
                     if let Some(session) = &model_session {
-                        subtitle_generation::generate(records, request, song, session, |stage| {
-                            let (phase, current, total) = match stage {
-                                subtitle_generation::Stage::Separating => ("separating", 0, 0),
-                                subtitle_generation::Stage::Normalizing => ("normalizing", 0, 0),
-                                subtitle_generation::Stage::Transcribing { current, total } => {
-                                    ("transcribing", current, total)
-                                }
-                                subtitle_generation::Stage::Saving => ("saving", 0, 0),
-                            };
-                            reporter.progress(phase, stage.label(), current, total);
-                            let _ = progress_tx.send(stage);
-                        })
+                        subtitle_generation::generate(
+                            records,
+                            request,
+                            song,
+                            session,
+                            |stage| {
+                                let (phase, current, total) = match stage {
+                                    subtitle_generation::Stage::Separating => ("separating", 0, 0),
+                                    subtitle_generation::Stage::Normalizing => {
+                                        ("normalizing", 0, 0)
+                                    }
+                                    subtitle_generation::Stage::Transcribing { current, total } => {
+                                        ("transcribing", current, total)
+                                    }
+                                    subtitle_generation::Stage::Saving => ("saving", 0, 0),
+                                };
+                                reporter.progress(phase, stage.label(), current, total);
+                                let _ = progress_tx.send(stage);
+                            },
+                            None,
+                        )
                         .map(Output::Subtitles)
                     } else {
                         reporter.progress(
@@ -6810,6 +6821,7 @@ impl Workspace {
         }
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
+            let control = Arc::new(subtitle_generation::Control::default());
             let mut asr_exited = false;
             let result: anyhow::Result<Option<Output>> = async {
                 let request = if separate {
@@ -6916,33 +6928,47 @@ impl Workspace {
                     None
                 };
                 if let Some(session) = session.clone() {
+                    this.update(cx, |this, cx| {
+                        this.subtitle_control = Some(control.clone());
+                        cx.notify();
+                    })?;
+                    let job_control = control.clone();
                     let (sender, mut stages) =
                         tokio::sync::mpsc::unbounded_channel::<subtitle_generation::Stage>();
                     let task = cx.background_executor().spawn(async move {
                         let result =
-                            subtitle_generation::generate(subtitles, request, song, &session, |stage| {
-                                let _ = sender.send(stage);
-                            });
+                            subtitle_generation::generate(
+                                subtitles, request, song, &session,
+                                |stage| { let _ = sender.send(stage); },
+                                Some(&job_control),
+                            );
                         (result, !session.is_running())
                     });
                     while let Some(stage) = stages.recv().await {
                         let _ = this.update(cx, |this, cx| {
-                            let message = format!("《{title}》{}", stage.label());
-                            this.subtitle_progress = Some((key.clone(), message.clone()));
-                            this.notice = message;
-                            cx.notify();
+                            if !control.cancelled() {
+                                let message = format!("《{title}》{}", stage.label());
+                                this.subtitle_progress = Some((key.clone(), message.clone()));
+                                this.notice = message;
+                                cx.notify();
+                            }
                         });
                     }
                     let (result, exited) = task.await;
                     asr_exited = exited;
-                    if result.is_ok() {
-                        let _ = this.update(cx, |this, cx| {
-                            this.subtitle_progress =
-                                Some((key.clone(), subtitle_generation::Stage::Saving.label()));
-                            cx.notify();
-                        });
+                    match result {
+                        Ok(generated) if control.begin_publish() => {
+                            let _ = this.update(cx, |this, cx| {
+                                this.subtitle_progress =
+                                    Some((key.clone(), subtitle_generation::Stage::Saving.label()));
+                                cx.notify();
+                            });
+                            Ok(Some(Output::Subtitles(generated)))
+                        }
+                        Ok(_) => Ok(None),
+                        Err(_) if control.cancelled() => Ok(None),
+                        Err(error) => Err(error),
                     }
-                    result.map(Output::Subtitles).map(Some)
                 } else {
                     this.update(cx, |this, cx| {
                         this.notice = format!("正在分离《{title}》的人声与伴奏");
@@ -6986,6 +7012,7 @@ impl Workspace {
                 this.separating.remove(&key);
                 if captions {
                     this.subtitle_progress = None;
+                    this.subtitle_control = None;
                 }
                 if asr_exited
                     && this
@@ -7023,7 +7050,12 @@ impl Workspace {
                     }
                     Ok(None) => {
                         if captions {
-                            this.subtitle_feedback = Some((key, "已取消字幕生成".into()));
+                            this.notice = if asr_exited {
+                                "已取消字幕生成。重新启用识别模型后即可再试。".into()
+                            } else {
+                                "已取消字幕生成".into()
+                            };
+                            this.subtitle_feedback = Some((key, this.notice.clone()));
                         }
                     }
                 }
@@ -7031,6 +7063,19 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    fn cancel_subtitle_generation(&mut self, cx: &mut Context<Self>) {
+        if self
+            .subtitle_control
+            .as_ref()
+            .is_some_and(|job| job.cancel())
+            && let Some((_, text)) = self.subtitle_progress.as_mut()
+        {
+            *text = "正在取消字幕生成…".into();
+            self.notice.clone_from(text);
+            cx.notify();
+        }
     }
 
     fn subtitle_page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -7488,6 +7533,14 @@ impl Workspace {
                                     move |this, window, cx| {
                                         this.process_track_audio(key.clone(), true, window, cx);
                                     },
+                                ))
+                            })
+                            .when(self.subtitle_control.as_ref().is_some_and(|job| job.can_cancel()), |row| {
+                                row.child(self.tiny_button(
+                                    "取消生成",
+                                    "cancel-subtitle-generation",
+                                    cx,
+                                    |this, _, cx| this.cancel_subtitle_generation(cx),
                                 ))
                             })
                             .when(self.sherpa_download.is_some(), |row| {

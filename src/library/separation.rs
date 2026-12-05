@@ -9,7 +9,7 @@ use serde::Serialize;
 use tempfile::{Builder, TempDir};
 
 use super::{sherpa, subtitles};
-use subtitles::generation::PendingSubtitle;
+use subtitles::generation::{Control, PendingSubtitle};
 
 mod models;
 mod worker;
@@ -31,6 +31,10 @@ pub struct Request {
 
 impl Request {
     pub fn generate(self) -> Result<Prepared> {
+        self.generate_with_control(None)
+    }
+
+    pub(crate) fn generate_with_control(self, control: Option<&Control>) -> Result<Prepared> {
         let mut prepared = Prepared::new(self.subtitles, self.key, &self.source)?;
         let executable = std::env::current_exe()?;
         let runtime = sherpa::runtime_library(&executable).map_err(anyhow::Error::msg)?;
@@ -48,14 +52,18 @@ impl Request {
         let job_path = prepared.staging.join(worker::JOB_FILE);
         serde_json::to_writer(File::create(&job_path)?, &job)?;
         let log = prepared.scratch.path().join("worker.log");
-        let status = Command::new(executable)
+        let mut command = Command::new(executable);
+        command
             .arg(WORKER_FLAG)
             .arg(&job_path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(File::create(&log)?)
-            .status()
-            .context("无法启动人声分离子进程")?;
+            .stderr(File::create(&log)?);
+        let status = match control {
+            Some(control) => control.wait_for(&mut command),
+            None => command.status().map_err(Into::into),
+        }
+        .context("无法启动人声分离子进程")?;
         let result_path = prepared.staging.join(worker::RESULT_FILE);
         let result = File::open(&result_path)
             .ok()
