@@ -131,7 +131,7 @@ audio_tools	reveal-hit-{rank}	在访达中显示	src/view/audio_tools.rs:809	aud
 audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_page	触发后观察 play_key	GPUI 程序内	选择匿名 Beta 作为输入，工作流排除同一源文件；点首项实际试听，开始播放该项曲目。
 audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际取消控件设置隔离任务令牌，保持查询不在执行状态。
 audio_tools	cancel-audio-embedding	取消生成声纹	src/view/audio_tools.rs:876	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实点取消生成声纹，已注入的隔离进度令牌变为取消。真实声纹工作器待验。
-audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio_tools_page	触发后观察 start_embedding_backfill	待执行	
+audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio_tools_page	触发后观察 start_embedding_backfill	候选 GUI（原生）	2026-12-05 在 19 首匿名库点「启用音频索引」并确认后完成生成：显示「已索引 19 个可检索文件 · 0 项失败」，「跨版本声纹 · 19 / 19」与曲库条目数一致；随后以隔离目录中的导出音频发起以声搜索，结果 4 条均为「同一录音 · 82%」、匹配位置 0:00（匿名夹具多数曲目为同一段正弦音，命中可解释）；点「重新扫描文件」复跑后仍为 19 个文件、0 项失败，未积累重复索引。观察：选择音频的原生面板在工具输入下多次未能选中文件，最终结果出现后未再复现该现象。
 audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	待执行	
 audio_tools	finish-mic-query	结束并搜索	src/view/audio_tools.rs:944	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	cancel-mic-query	取消	src/view/audio_tools.rs:957	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
