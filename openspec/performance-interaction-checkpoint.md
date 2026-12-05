@@ -247,3 +247,6 @@
 
 - 以 `6b4b056` 续跑。ASR「恢复默认」通过：从设置→模型用真实 GPUI 控件恢复，进程级临时 HOME 的 Downloads/bgm-models 被扫描，目录选择持久化，TTS 根目录同步，旧自定义目录及哨兵文件保留。未读取系统账户的 Downloads。日志 `target/ux-perf/interaction-asr_folder_reset_isolated.log`。复跑 `PYTHONDONTWRITEBYTECODE=1 python3 target/ux-perf/run-interaction-tests.py asr_folder_reset_isolated`（测试副本补丁见本机 handoff）。
 - 260 项现为 78 完整原生、10 部分原生、162 其他证据、2 受阻、8 待执行。下一项验证 CosyVoice3 公共固定版本模型及独立 Python 依赖准备，随后复查节目替换键盘焦点及批量报告。
+
+- 节目单替换键盘回归新增红／绿：从选曲搜索框回车确认，原版把焦点留在已关闭的弹层。修后焦点回到节目单，Tab 可继续选择可操作控件，同时保留曲目的原时间槽和另一首。也通过多选添加、取消和排期。证据 `target/ux-perf/interaction-schedule_replace_keyboard-before-fix.log`、`interaction-schedule_replace_preserves_slot_and_saves.log` 和 `interaction-schedule_song_picker_and_arrange.log`。
+- 修复版格式、离线全目标检查、305 个通过、6 个既有忽略及 OpenSpec 严格校验完成。签名包 `target/ux-perf/TFY-BGM-UX-Perf-Picker-Focus.app`，可执行文件 SHA-256 `fdf1afa08df9702367278143bf33877399ff2171d9a0290392ce266cce4ecc1b`。CosyVoice3 隔离运行环境已通过真实 CPU Provider 与 Python 导入自检，模型自检和匿名 WAV 待完整权重。

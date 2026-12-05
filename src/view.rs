@@ -2877,6 +2877,7 @@ impl Workspace {
             .filter(|song| picker.selected.contains(&song.key))
             .map(|song| song.key.clone())
             .collect();
+        window.focus(&self.focus);
         match picker.purpose {
             PickerPurpose::ReplaceInSchedule(index) => {
                 if let Some(key) = keys.first() {
@@ -2885,7 +2886,6 @@ impl Workspace {
             }
             PickerPurpose::AddToSchedule => self.add_draft_songs(keys, cx),
             PickerPurpose::AddSubtitleTrack => {
-                window.focus(&self.focus);
                 if let Some(key) = keys.into_iter().next() {
                     self.open_subtitle_generation(key, window, cx);
                 }
