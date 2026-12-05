@@ -82,7 +82,7 @@ impl Workspace {
                             ] {
                                 this.update(cx, |this, cx| {
                                     this.search
-                                        .update(cx, |field, cx| field.set_text(query.into(), cx));
+                                        .update(cx, |field, cx| field.set_text(query, cx));
                                 })?;
                                 short_wait().await;
                                 for position in positions {
