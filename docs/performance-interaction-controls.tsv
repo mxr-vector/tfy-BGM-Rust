@@ -60,7 +60,7 @@
 设置	asr-redownload	重新下载	src/view.rs:10132	asr_model_card	触发后观察 confirm_model_redownload	GPUI 程序内	有一个已识别的临时模型文件时，从模型设置打开重新下载确认并取消。未产生下载任务，文件内容、目录和复查计数均保留。实际确认下载及替换待验。
 设置	asr-folder-choose	更改目录…	src/view.rs:10176	model_directory_card	触发后观察 choose_asr_directory	GPUI 程序内	测试平台先取消，模型目录保持原值；随后选择临时空目录并核对新路径。无模型下载。
 设置	asr-folder-open	在访达中显示	src/view.rs:10187	model_directory_card	触发后观察 open_asr_directory	GPUI 程序内	模型页点在访达中显示，测试平台收到匿名模型根路径。Finder 未启动。
-设置	asr-folder-reset	恢复默认	src/view.rs:10199	model_directory_card	触发后观察 apply_asr_directory	待执行	
+设置	asr-folder-reset	恢复默认	src/view.rs:10199	model_directory_card	从自定义目录恢复匿名默认目录，核对偏好、模型扫描和 TTS 共用目录	GPUI 程序内	设置模型目录的真实 GPUI 按钮以进程级临时 HOME 为默认路径，扫描切换到该 HOME 下 Downloads/bgm-models，TTS 目录同步、旧目录文件保留、偏好持久化且按钮隐藏。未访问真实 Downloads。
 设置	asr-url-save	保存	src/view.rs:10315	model_advanced_card	触发后观察 save_asr_url	GPUI 程序内	从高级入口保存 .invalid 镜像，偏好更新。没有下载。
 设置	asr-url-reset	恢复默认	src/view.rs:10334	model_advanced_card	触发后观察 save_asr_url	GPUI 程序内	点击后临时偏好恢复默认模型下载地址。
 设置	asr-load-{id}	切换启用 / 启用	src/view.rs:10430	model_advanced_card	触发后观察 load_asr_model	候选 GUI（原生）	2026-12-05 在隔离模型目录准备两个可选项（默认模型与同内容的第二份本地模型目录），点「重新扫描」后本地模型列表显示「发现 2 组 ONNX 模型文件」；从 A 点「切换启用」到 B：默认项变为「组件齐全」并出现「切换启用」，头部标签变为「当前使用「sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25-b」」，并用 B 对 3.53 秒匿名语音完成一次识别（1 段、文本与合成语音一致）；再切回 A，头部标签恢复为「Qwen3-ASR 0.6B」。失败时不得显示虚假已启用这一条本轮未构造失败，未验。 补签名隔离 App 回环接口失败分支：故意损坏的 ONNX 切换失败并返回明确错误，保留原记忆 ID，原 Qwen3 会话再次从 3.53 秒匿名 WAV 产出一段预期字幕。错误徽标的原生显示仍待验。

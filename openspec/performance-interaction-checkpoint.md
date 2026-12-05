@@ -242,3 +242,8 @@
 - `3645668` 已提交修复安装运行库后的声纹恢复。随后用真实 AppKit Sheet 从有稿状态打开文生语音编辑器并复现 Tab／Shift-Tab 留在正文且改动文本。修后同一签名诊断程序执行 AppKit responder 命令，分别焦点落到保存和取消，原文无改动；保存稿和再次打开后取消均验证。原始日志 `target/ux-perf/editor-qa-{before,after}.log`。真实实体键盘、鼠标入口仍待验。
 - 最新签名调试包 `target/ux-perf/TFY-BGM-UX-Perf-Editor-Focus.app`，可执行文件 SHA-256 `0a94b927405d106f86b68071b8882edab2b5650c781497d1522893caa73e0425`。离线 305 项通过（6 项既有忽略）、全目标、格式、OpenSpec 严格检查均通过。独立配置启动载入匿名曲库。上一个冒烟用例的临时路径超过单实例套接字长度，这次缩短测试路径后未出现该错误。
 - 38 条隔离程序内日志均通过。分母仍为完整原生 78、部分原生 10、其他证据 161、受阻 2、待执行 9。下一步从最新签名副本最先验原生脚本键盘、节目替换、声纹补装后恢复以及批量结果报告焦点，随后补首个可操作的可比测量、状态栏菜单和 HUD 拖动／穿透。剩余待执行涉及真实录音、系统登录项、个人默认模型路径及隔离 CosyVoice3 环境准备。无新授权时维持真实缺口，整套完成前不推送。
+
+### 隔离默认目录和 CosyVoice3 准备
+
+- 以 `6b4b056` 续跑。ASR「恢复默认」通过：从设置→模型用真实 GPUI 控件恢复，进程级临时 HOME 的 Downloads/bgm-models 被扫描，目录选择持久化，TTS 根目录同步，旧自定义目录及哨兵文件保留。未读取系统账户的 Downloads。日志 `target/ux-perf/interaction-asr_folder_reset_isolated.log`。复跑 `PYTHONDONTWRITEBYTECODE=1 python3 target/ux-perf/run-interaction-tests.py asr_folder_reset_isolated`（测试副本补丁见本机 handoff）。
+- 260 项现为 78 完整原生、10 部分原生、162 其他证据、2 受阻、8 待执行。下一项验证 CosyVoice3 公共固定版本模型及独立 Python 依赖准备，随后复查节目替换键盘焦点及批量报告。
