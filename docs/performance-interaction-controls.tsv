@@ -52,21 +52,21 @@
 设置	sherpa-runtime-import	导入本地包…	src/view.rs:9604	runtime_engine_card	触发后观察 import_sherpa_runtime_local	待执行	
 设置	asr-download-cancel	正在取消 / 取消下载	src/view.rs:9871	asr_model_card	触发后观察 可见状态、选值或目标页	待执行	
 设置	asr-enabling	启用中…	src/view.rs:9902	asr_model_card	触发后观察 可见状态、选值或目标页	待执行	
-设置	asr-unload	停用	src/view.rs:9921	asr_model_card	触发后观察 unload_asr_model	待执行	
+设置	asr-unload	停用	src/view.rs:9921	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	点停用结束匿名子进程并清除启动恢复设置。
 设置	asr-enable-default	启用模型	src/view.rs:9936	asr_model_card	触发后观察 load_asr_model	待执行	
 设置	asr-download	补齐下载 / 下载模型	src/view.rs:9981	asr_model_card	触发后观察 start_model_download	待执行	
-设置	asr-clear-remembered	清除启动恢复	src/view.rs:10077	asr_model_card	触发后观察 unload_asr_model	待执行	
-设置	asr-check-files	检查完整性	src/view.rs:10120	asr_model_card	触发后观察 scan_asr_models	待执行	
+设置	asr-clear-remembered	清除启动恢复	src/view.rs:10077	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	设置匿名会话恢复标记，再点击清除，临时偏好中的恢复标记移除。
+设置	asr-check-files	检查完整性	src/view.rs:10120	asr_model_card	触发后观察 scan_asr_models	GPUI 程序内	点击实际控件对隔离空模型目录重新核对，扫描返回且 UI 不进入下载。
 设置	asr-redownload	重新下载	src/view.rs:10132	asr_model_card	触发后观察 confirm_model_redownload	待执行	
 设置	asr-folder-choose	更改目录…	src/view.rs:10176	model_directory_card	触发后观察 choose_asr_directory	GPUI 程序内	测试平台先取消，模型目录保持原值；随后选择临时空目录并核对新路径。无模型下载。
 设置	asr-folder-open	在访达中显示	src/view.rs:10187	model_directory_card	触发后观察 open_asr_directory	GPUI 程序内	模型页点在访达中显示，测试平台收到匿名模型根路径。Finder 未启动。
 设置	asr-folder-reset	恢复默认	src/view.rs:10199	model_directory_card	触发后观察 apply_asr_directory	待执行	
-设置	asr-url-save	保存	src/view.rs:10315	model_advanced_card	触发后观察 save_asr_url	待执行	
-设置	asr-url-reset	恢复默认	src/view.rs:10334	model_advanced_card	触发后观察 save_asr_url	待执行	
+设置	asr-url-save	保存	src/view.rs:10315	model_advanced_card	触发后观察 save_asr_url	GPUI 程序内	从高级入口保存 .invalid 镜像，偏好更新。没有下载。
+设置	asr-url-reset	恢复默认	src/view.rs:10334	model_advanced_card	触发后观察 save_asr_url	GPUI 程序内	点击后临时偏好恢复默认模型下载地址。
 设置	asr-load-{id}	切换启用 / 启用	src/view.rs:10430	model_advanced_card	触发后观察 load_asr_model	待执行	
 设置	asr-scan	重新扫描	src/view.rs:10496	model_advanced_card	触发后观察 scan_asr_models	GPUI 程序内	从高级入口重新扫描匿名空模型目录，目录状态可返回。
-设置	asr-transcribe	选择 WAV…	src/view.rs:10552	model_advanced_card	触发后观察 choose_asr_wav	待执行	
-设置	asr-clear-text	清空结果	src/view.rs:10583	model_advanced_card	触发后观察 可见状态、选值或目标页	待执行	
+设置	asr-transcribe	选择 WAV…	src/view.rs:10552	model_advanced_card	触发后观察 choose_asr_wav	GPUI 程序内	实际按钮验证选择器取消和选择匿名 WAV。使用返回确定性空结果的识别子进程，未加载真实 Qwen。
+设置	asr-clear-text	清空结果	src/view.rs:10583	model_advanced_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	从匿名识别子进程返回结果后点击清空，结果状态解除。
 设置	appearance		src/view.rs:10653	general_settings	触发后观察 可见状态、选值或目标页	候选 GUI 部分	实际切到深色和浅色，截图检查两套；跟随系统分支未执行
 设置	closing		src/view.rs:10668	general_settings	触发后观察 set_close_action	GPUI 程序内	滚动到窗口关闭设置，点退出应用后核对偏好，再点每次询问并恢复。隐藏到菜单栏另验。
 设置	settings-open-folders	管理文件夹…	src/view.rs:10688	general_settings	触发后观察 open_folders_modal	GPUI 程序内	由设置打开同一文件夹管理弹层并关闭。
@@ -79,17 +79,17 @@
 设置	crossfade		src/view.rs:10976	playback_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	GPUI 指针从四分之一拖到约三分之二，淡入淡出设置更新。
 设置	desktop-lyrics-style	样式	src/view.rs:11033	playback_settings	触发后观察 toggle_lyrics_settings	候选 GUI	从签名候选真实播放设置打开样式窗口，字体／字号／颜色／提前量／不透明度／宽高变化，实际点击重置还原
 设置	refresh-devices	刷新设备	src/view.rs:11077	playback_settings	触发后观察 apply_api	GPUI 程序内	点击后设置区出现刷新反馈。未修改系统设备。
-设置	output-mute-{key}	取消静音 / 静音	src/view.rs:11201	output_row	触发后观察 change_output	待执行	
-设置	output-enabled-{key}	停用 / 启用	src/view.rs:11215	output_row	触发后观察 change_output	待执行	
+设置	output-mute-{key}	取消静音 / 静音	src/view.rs:11201	output_row	触发后观察 change_output	GPUI 程序内	滚动到输出设置，实际点击默认路由静音和取消并确认应用配置。
+设置	output-enabled-{key}	停用 / 启用	src/view.rs:11215	output_row	触发后观察 change_output	GPUI 程序内	实际停用再启用默认应用路由，两次状态延续到偏好。
 设置	output-remove-{key}	移除	src/view.rs:11232	output_row	触发后观察 change_output	候选 GUI	已核实从 2 项移除 BlackHole 2ch 后回到 1 项，原位成功提示
-设置	output-volume-{key}		src/view.rs:11262	output_row	触发后观察 change_output	待执行	
+设置	output-volume-{key}		src/view.rs:11262	output_row	触发后观察 change_output	GPUI 程序内	通过真实 GPUI 拖动默认应用路由的音量滑块，确认比例更新。系统音量未改。
 设置	api-cors		src/view.rs:11473	integration_settings	触发后观察 apply_api_config	GPUI 程序内	通过实际分段控件选中自定义再切回仅本机，测试中的 HTTP 服务一直关闭。
 设置	api-save-token	保存令牌	src/view.rs:11524	integration_settings	触发后观察 apply_api_config	自动化部分	real_loopback_http_and_sse_replay_and_revoke_idle_subscribers 覆盖换令牌后访问；保存控件待 GUI
 设置	api-clear-token	清除令牌	src/view.rs:11551	integration_settings	触发后观察 apply_api_config	自动化部分	real_loopback_http_and_sse_replay_and_revoke_idle_subscribers 覆盖撤销已连接监听；清除控件及恢复待 GUI
 设置	api-copy-url	复制地址	src/view.rs:11582	integration_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	复制到 GPUI 测试剪贴板，地址匹配同一临时配置的本机端口。
 设置	api-save-origins	保存来源	src/view.rs:11650	integration_settings	触发后观察 read_cors_origins / apply_api_config	GPUI 程序内	注入匿名地址后点击保存，允许来源更新为该地址。
 设置	api-reference	收起接口列表 / 查看接口列表	src/view.rs:11671	integration_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	在接口页展开及收起参考列表，两个状态均可达。
-弹层	diagnostics-close	关闭	src/view.rs:11867	diagnostics_layer	触发后观察 可见状态、选值或目标页	待执行	
+弹层	diagnostics-close	关闭	src/view.rs:11867	diagnostics_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	播放匿名曲目后打开音频诊断，点击关闭时保留歌曲页。
 弹层	queue-remove	移出队列	src/view.rs:12145	queue_layer	触发后观察 confirm_queue_removal / guard_library_playback / remove_from_queue	GPUI 程序内	点击非当前行移除，只移除对应条目。
 弹层	queue-clear	清空队列	src/view.rs:12291	queue_layer	触发后观察 confirm_queue_removal	GPUI 程序内	点击清空，取消后保持两首，再确认才清空。确认框由 GPUI 测试平台回应。
 弹层	menu-play-next	排在当前曲目后	src/view.rs:12605	action_menu_layer	触发后观察 enqueue_track	GPUI 程序内	点排在当前曲目后，验证插入位置和队列数量。
