@@ -76,19 +76,19 @@
 设置	reveal-config	应用配置	src/view.rs:10793	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	reveal-categories	分类配置	src/view.rs:10797	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	output-add-{}	添加	src/view.rs:10973	playback_settings	触发后观察 change_output	候选 GUI	已核实 BlackHole 2ch 由 1 项添加至 2 项，列表显示设备名和成功反馈
-设置	crossfade		src/view.rs:10976	playback_settings	触发后观察 可见状态、选值或目标页	待执行	
+设置	crossfade		src/view.rs:10976	playback_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	GPUI 指针从四分之一拖到约三分之二，淡入淡出设置更新。
 设置	desktop-lyrics-style	样式	src/view.rs:11033	playback_settings	触发后观察 toggle_lyrics_settings	候选 GUI	从签名候选真实播放设置打开样式窗口，字体／字号／颜色／提前量／不透明度／宽高变化，实际点击重置还原
-设置	refresh-devices	刷新设备	src/view.rs:11077	playback_settings	触发后观察 apply_api	待执行	
+设置	refresh-devices	刷新设备	src/view.rs:11077	playback_settings	触发后观察 apply_api	GPUI 程序内	点击后设置区出现刷新反馈。未修改系统设备。
 设置	output-mute-{key}	取消静音 / 静音	src/view.rs:11201	output_row	触发后观察 change_output	待执行	
 设置	output-enabled-{key}	停用 / 启用	src/view.rs:11215	output_row	触发后观察 change_output	待执行	
 设置	output-remove-{key}	移除	src/view.rs:11232	output_row	触发后观察 change_output	候选 GUI	已核实从 2 项移除 BlackHole 2ch 后回到 1 项，原位成功提示
 设置	output-volume-{key}		src/view.rs:11262	output_row	触发后观察 change_output	待执行	
-设置	api-cors		src/view.rs:11473	integration_settings	触发后观察 apply_api_config	待执行	
+设置	api-cors		src/view.rs:11473	integration_settings	触发后观察 apply_api_config	GPUI 程序内	通过实际分段控件选中自定义再切回仅本机，测试中的 HTTP 服务一直关闭。
 设置	api-save-token	保存令牌	src/view.rs:11524	integration_settings	触发后观察 apply_api_config	自动化部分	real_loopback_http_and_sse_replay_and_revoke_idle_subscribers 覆盖换令牌后访问；保存控件待 GUI
 设置	api-clear-token	清除令牌	src/view.rs:11551	integration_settings	触发后观察 apply_api_config	自动化部分	real_loopback_http_and_sse_replay_and_revoke_idle_subscribers 覆盖撤销已连接监听；清除控件及恢复待 GUI
-设置	api-copy-url	复制地址	src/view.rs:11582	integration_settings	触发后观察 可见状态、选值或目标页	待执行	
-设置	api-save-origins	保存来源	src/view.rs:11650	integration_settings	触发后观察 read_cors_origins / apply_api_config	待执行	
-设置	api-reference	收起接口列表 / 查看接口列表	src/view.rs:11671	integration_settings	触发后观察 可见状态、选值或目标页	待执行	
+设置	api-copy-url	复制地址	src/view.rs:11582	integration_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	复制到 GPUI 测试剪贴板，地址匹配同一临时配置的本机端口。
+设置	api-save-origins	保存来源	src/view.rs:11650	integration_settings	触发后观察 read_cors_origins / apply_api_config	GPUI 程序内	注入匿名地址后点击保存，允许来源更新为该地址。
+设置	api-reference	收起接口列表 / 查看接口列表	src/view.rs:11671	integration_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	在接口页展开及收起参考列表，两个状态均可达。
 弹层	diagnostics-close	关闭	src/view.rs:11867	diagnostics_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	queue-remove	移出队列	src/view.rs:12145	queue_layer	触发后观察 confirm_queue_removal / guard_library_playback / remove_from_queue	GPUI 程序内	点击非当前行移除，只移除对应条目。
 弹层	queue-clear	清空队列	src/view.rs:12291	queue_layer	触发后观察 confirm_queue_removal	GPUI 程序内	点击清空，取消后保持两首，再确认才清空。确认框由 GPUI 测试平台回应。
@@ -110,17 +110,17 @@
 弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	GPUI 程序内	重新选同一份匿名 WAV，点确认导入后弹层关闭，曲库增加到四首。
 弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目；替换曲目的分支待执行
-设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	待执行	
+设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	两次点击依次切换和恢复响度归一化偏好。
 设置	wall-custom	custom_name	src/view.rs:14350	wallpaper_settings	触发后观察 choose_custom_wallpaper	自动化部分	wallpaper_preserves_custom_video_path_and_display_preferences_after_reopening 与 oversized_local_wallpaper_fits_the_display_bitmap_budget；文件面板待 GUI
 设置	wall-reset-default	恢复默认	src/view.rs:14362	wallpaper_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	wall-fit		src/view.rs:14453	wallpaper_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	wall-blur-less	−	src/view.rs:14474	wallpaper_settings	触发后观察 adjust_wallpaper_blur	待执行	
 设置	wall-blur-more	+	src/view.rs:14492	wallpaper_settings	触发后观察 adjust_wallpaper_blur	待执行	
-节目单	back-to-schedule	返回节目单	src/view.rs:14562	schedule_page	触发后观察 cancel_schedule_edit	待执行	
+节目单	back-to-schedule	返回节目单	src/view.rs:14562	schedule_page	触发后观察 cancel_schedule_edit	GPUI 程序内	从未改动的匿名新节目直接返回。修改后返回会进入未保存确认。
 节目单	schedule-create	新增节目	src/view.rs:14663	schedule_page	触发后观察 open_schedule_create	候选 GUI	真实打开新节目编辑，存入隔离配置前设置为停用
-节目单	keep-schedule-draft	继续编辑	src/view.rs:15420	schedule_editor	触发后观察 可见状态、选值或目标页	待执行	
-节目单	discard-schedule-draft	放弃更改	src/view.rs:15429	schedule_editor	触发后观察 close_schedule_draft	待执行	
-节目单	schedule-cancel	取消	src/view.rs:15452	schedule_editor	触发后观察 cancel_schedule_edit	待执行	
+节目单	keep-schedule-draft	继续编辑	src/view.rs:15420	schedule_editor	触发后观察 可见状态、选值或目标页	GPUI 程序内	点继续编辑后保留当前匿名标题。
+节目单	discard-schedule-draft	放弃更改	src/view.rs:15429	schedule_editor	触发后观察 close_schedule_draft	GPUI 程序内	再次请求返回并明确放弃后，编辑关闭，节目列表仍为空。
+节目单	schedule-cancel	取消	src/view.rs:15452	schedule_editor	触发后观察 cancel_schedule_edit	GPUI 程序内	匿名节目键入标题后点取消，显示未保存确认，草稿仍在。
 节目单	schedule-save	保存节目	src/view.rs:15458	schedule_editor	触发后观察 save_schedule_draft	候选 GUI	空名称显示错误；补名称、选匿名歌曲和自动排期后保存 1 个时段
 audio_tools	toggle-index-settings	收起索引管理 / 管理索引	src/view/audio_tools.rs:603	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	展开索引管理，显示重扫与关闭索引
 audio_tools	retry-index	重试失败文件 / 重新扫描文件	src/view/audio_tools.rs:626	audio_tools_page	触发后观察 poll_audio_tools	待执行	

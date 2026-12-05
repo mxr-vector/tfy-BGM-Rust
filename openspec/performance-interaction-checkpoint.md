@@ -153,3 +153,6 @@
 
 - `d7b2647` 已提交曲库文件面板及底栏歌词。本批真实菜单注册表的 GPUI 动作验证通过，从节目单回曲库并输入搜索，另有六路页面、导入取消、文件夹管理、设置、播放／切歌／队列／播放页及退出请求。签名副本 `target/ux-perf/TFY-BGM-Tray-Own-Menu-Probe.app` 在其自己的 AppKit 进程中执行菜单项，核对显示窗口确实从隐藏恢复，退出菜单确实使该进程以 0 结束。日志 `target/ux-perf/interaction-installed_menu_actions.log`、`target/ux-perf/tray-own-menu-probe.log`。这两条行已分别有原生结构或计数，统计不变。真实系统弹出菜单、原地点选和编辑系统转发仍待验。
 - 诊断副本编译自独立 `target/ux-perf/tray-menu-probe-source`，保留原安装和签名候选。继续节目单和设置程序内回归，再用同一隔离数据测 UVR 线程策略。只有实际更快且内存、输出无回归才考虑调整默认。
+
+- `0facf7a` 已提交应用系统菜单和签名独立副本的 AppKit 命令。本批又通过节目单未保存编辑和设置的两条 GPUI 流程，新增 11 行。节目单验证立即返回、修改后确认、继续编辑及放弃。设置验证拖动淡入淡出、刷新反馈、响度开关、复制本机地址、CORS、保存匿名来源和接口列表。设置测试为 1240×1150 测试窗口，API 保持关闭，地址由测试夹具提供；没有修改系统设备。日志 `target/ux-perf/interaction-{schedule_discard,settings_preferences}.log`。
+- 当前 62 完整 GUI、13 部分 GUI、56 其他证据、2 受阻、127 待执行。优先接着做曲目操作菜单、节目添加曲目、模型设置选择器和字幕分段。不要重新调用原生审批。分支只保存在本地。
