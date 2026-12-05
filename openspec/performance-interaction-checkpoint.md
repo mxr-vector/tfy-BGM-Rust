@@ -156,3 +156,6 @@
 
 - `0facf7a` 已提交应用系统菜单和签名独立副本的 AppKit 命令。本批又通过节目单未保存编辑和设置的两条 GPUI 流程，新增 11 行。节目单验证立即返回、修改后确认、继续编辑及放弃。设置验证拖动淡入淡出、刷新反馈、响度开关、复制本机地址、CORS、保存匿名来源和接口列表。设置测试为 1240×1150 测试窗口，API 保持关闭，地址由测试夹具提供；没有修改系统设备。日志 `target/ux-perf/interaction-{schedule_discard,settings_preferences}.log`。
 - 当前 62 完整 GUI、13 部分 GUI、56 其他证据、2 受阻、127 待执行。优先接着做曲目操作菜单、节目添加曲目、模型设置选择器和字幕分段。不要重新调用原生审批。分支只保存在本地。
+
+- `31ebd5a` 已保存节目草稿和设置结果。本批五个 GPUI 流程通过，新增 20 行。曲目菜单覆盖队列插入／追加、循环设置与清除、实际移类与改名、取消导出、进入字幕和匿名曲目删除的取消／确认。节目选曲覆盖取消、加入两首和自动排列。语音模型页覆盖目录选择的取消及确认、高级选项和重新扫描。歌单只用匿名链接复验粘贴去重和移除。字幕分段验证选择、改动后取消不落盘，重新编辑增删并保存。五份原始日志在 `target/ux-perf/interaction-*.log`，对应 `track_menu_library_mutations`、`schedule_song_picker_and_arrange`、`model_folder_and_advanced`、`playlist_clipboard_and_remove`、`subtitle_segments_save_and_cancel`。
+- 当前 62 完整 GUI、13 部分 GUI、76 其他证据、2 受阻、107 待执行。音频索引试听复验中。已完成一分钟 UVR 两对，短音频按同一顺序运行，两者结果将单列。

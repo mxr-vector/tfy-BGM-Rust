@@ -20,9 +20,9 @@
 曲库与导航	library-recovery-folders	管理音乐文件夹… / 添加文件夹…	src/view.rs:5164	library_recovery_actions	触发后观察 open_folders_modal / add_library_folders	待执行	
 曲库与导航	library-retry	重新扫描	src/view.rs:5189	library_recovery_actions	触发后观察 rescan	待执行	
 曲库与导航	library-empty-action	label	src/view.rs:5301	song_list	触发后观察 clear_search / import_files	待执行	
-字幕	cancel-segment-edit	取消	src/view.rs:6562	segment_editor_page	触发后观察 可见状态、选值或目标页	待执行	
-字幕	add-subtitle-segment	添加分段	src/view.rs:6611	segment_editor_page	触发后观察 add_segment	待执行	
-字幕	remove-subtitle-segment	删除此段	src/view.rs:6619	segment_editor_page	触发后观察 remove_segment	待执行	
+字幕	cancel-segment-edit	取消	src/view.rs:6562	segment_editor_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	添加并输入草稿后点取消，编辑器关闭且匿名字幕文件逐字节保留。
+字幕	add-subtitle-segment	添加分段	src/view.rs:6611	segment_editor_page	触发后观察 add_segment	GPUI 程序内	点添加后列表增一，给新增行录入文本并保存，文件读回正确。
+字幕	remove-subtitle-segment	删除此段	src/view.rs:6619	segment_editor_page	触发后观察 remove_segment	GPUI 程序内	选中第二行点删除，保存后磁盘字幕中不再有被删文本。
 字幕	save-subtitle-segments	保存分段	src/view.rs:6628	segment_editor_page	触发后观察 save_subtitle_segments	候选 GUI	无效时拒绝保存，修正并保存后预览显示新文本
 字幕	select-pending-subtitle-{pending_id}	选择	src/view.rs:7031	subtitle_page	触发后观察 open_subtitle_generation	自动化部分	subtitle_selection_keeps_pending_tracks_unique_and_reuses_saved_records；特定行的选择按钮待 GUI
 字幕	remove-pending-subtitle-{pending_id}	移除	src/view.rs:7039	subtitle_page	触发后观察 可见状态、选值或目标页	待执行	
@@ -58,13 +58,13 @@
 设置	asr-clear-remembered	清除启动恢复	src/view.rs:10077	asr_model_card	触发后观察 unload_asr_model	待执行	
 设置	asr-check-files	检查完整性	src/view.rs:10120	asr_model_card	触发后观察 scan_asr_models	待执行	
 设置	asr-redownload	重新下载	src/view.rs:10132	asr_model_card	触发后观察 confirm_model_redownload	待执行	
-设置	asr-folder-choose	更改目录…	src/view.rs:10176	model_directory_card	触发后观察 choose_asr_directory	待执行	
+设置	asr-folder-choose	更改目录…	src/view.rs:10176	model_directory_card	触发后观察 choose_asr_directory	GPUI 程序内	测试平台先取消，模型目录保持原值；随后选择临时空目录并核对新路径。无模型下载。
 设置	asr-folder-open	在访达中显示	src/view.rs:10187	model_directory_card	触发后观察 open_asr_directory	待执行	
 设置	asr-folder-reset	恢复默认	src/view.rs:10199	model_directory_card	触发后观察 apply_asr_directory	待执行	
 设置	asr-url-save	保存	src/view.rs:10315	model_advanced_card	触发后观察 save_asr_url	待执行	
 设置	asr-url-reset	恢复默认	src/view.rs:10334	model_advanced_card	触发后观察 save_asr_url	待执行	
 设置	asr-load-{id}	切换启用 / 启用	src/view.rs:10430	model_advanced_card	触发后观察 load_asr_model	待执行	
-设置	asr-scan	重新扫描	src/view.rs:10496	model_advanced_card	触发后观察 scan_asr_models	待执行	
+设置	asr-scan	重新扫描	src/view.rs:10496	model_advanced_card	触发后观察 scan_asr_models	GPUI 程序内	从高级入口重新扫描匿名空模型目录，目录状态可返回。
 设置	asr-transcribe	选择 WAV…	src/view.rs:10552	model_advanced_card	触发后观察 choose_asr_wav	待执行	
 设置	asr-clear-text	清空结果	src/view.rs:10583	model_advanced_card	触发后观察 可见状态、选值或目标页	待执行	
 设置	appearance		src/view.rs:10653	general_settings	触发后观察 可见状态、选值或目标页	候选 GUI 部分	实际切到深色和浅色，截图检查两套；跟随系统分支未执行
@@ -92,23 +92,23 @@
 弹层	diagnostics-close	关闭	src/view.rs:11867	diagnostics_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	queue-remove	移出队列	src/view.rs:12145	queue_layer	触发后观察 confirm_queue_removal / guard_library_playback / remove_from_queue	GPUI 程序内	点击非当前行移除，只移除对应条目。
 弹层	queue-clear	清空队列	src/view.rs:12291	queue_layer	触发后观察 confirm_queue_removal	GPUI 程序内	点击清空，取消后保持两首，再确认才清空。确认框由 GPUI 测试平台回应。
-弹层	menu-play-next	排在当前曲目后	src/view.rs:12605	action_menu_layer	触发后观察 enqueue_track	待执行	
-弹层	menu-add-queue	添加到播放队列	src/view.rs:12613	action_menu_layer	触发后观察 enqueue_track	待执行	
-弹层	menu-rename	编辑曲目	src/view.rs:12622	action_menu_layer	触发后观察 open_track_editor	待执行	
-弹层	menu-move	移动到分类	src/view.rs:12632	action_menu_layer	触发后观察 default_import_target	待执行	
-弹层	menu-loop	编辑 A/B 循环点	src/view.rs:12648	action_menu_layer	触发后观察 open_loop_editor	待执行	
-弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	自动化部分	离线 ffmpeg_export_reaches_all_loudness_targets 和导出保留来源测试通过；曲目菜单与原生目标面板待验。
+弹层	menu-play-next	排在当前曲目后	src/view.rs:12605	action_menu_layer	触发后观察 enqueue_track	GPUI 程序内	点排在当前曲目后，验证插入位置和队列数量。
+弹层	menu-add-queue	添加到播放队列	src/view.rs:12613	action_menu_layer	触发后观察 enqueue_track	GPUI 程序内	点添加到队列，验证匿名曲目追加到末尾。
+弹层	menu-rename	编辑曲目	src/view.rs:12622	action_menu_layer	触发后观察 open_track_editor	GPUI 程序内	从曲目菜单进入编辑，保存匿名新标题并在快照读回。
+弹层	menu-move	移动到分类	src/view.rs:12632	action_menu_layer	触发后观察 default_import_target	GPUI 程序内	从菜单将临时 Gamma 曲目移到史诗分类，检查新分类和键。
+弹层	menu-loop	编辑 A/B 循环点	src/view.rs:12648	action_menu_layer	触发后观察 open_loop_editor	GPUI 程序内	从菜单打开循环编辑，保存在匿名曲目 0.25–1.50 秒的启用区间。
+弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	自动化部分	离线 ffmpeg_export_reaches_all_loudness_targets 和导出保留来源测试通过；曲目菜单与原生目标面板待验。 实际曲目菜单打开测试保存选择器，取消回到曲库，无导出。真实 macOS 面板待验。
 弹层	menu-reveal	在 Finder 中显示	src/view.rs:12669	action_menu_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	menu-separate	分离中… / 分离人声与伴奏	src/view.rs:12682	action_menu_layer	触发后观察 process_track_audio	待执行	
-弹层	menu-generate-subtitle	生成字幕	src/view.rs:12696	action_menu_layer	触发后观察 open_subtitle_generation	待执行	
+弹层	menu-generate-subtitle	生成字幕	src/view.rs:12696	action_menu_layer	触发后观察 open_subtitle_generation	GPUI 程序内	从曲目菜单进入字幕页并把该曲加入待生成列表。
 弹层	menu-delete-stems	删除分离产物	src/view.rs:12732	action_menu_layer	触发后观察 remove_separated_audio	待执行	
-弹层	menu-trash	移到曲库回收站	src/view.rs:12754	action_menu_layer	触发后观察 trash_key	待执行	
-弹层	pick-{id}	name	src/view.rs:13057	dialog_layer	触发后观察 select_dialog_category	待执行	
+弹层	menu-trash	移到曲库回收站	src/view.rs:12754	action_menu_layer	触发后观察 trash_key	GPUI 程序内	匿名曲目先取消确认仍存在，再确认移入曲库临时回收站，曲库少一首。
+弹层	pick-{id}	name	src/view.rs:13057	dialog_layer	触发后观察 select_dialog_category	GPUI 程序内	在移动弹层选择史诗标签，类别选择更新，确认后曲目移入。
 弹层	loop-enabled		src/view.rs:13270	dialog_layer	触发后观察 可见状态、选值或目标页	自动化部分	three_second_loop_keeps_stereo_alignment_for_two_minutes 验证有声部循环；界面开关和落盘待 GUI
-弹层	loop-clear	清除循环点标记	src/view.rs:13282	dialog_layer	触发后观察 show_toast / refresh_loop_region	待执行	
+弹层	loop-clear	清除循环点标记	src/view.rs:13282	dialog_layer	触发后观察 show_toast / refresh_loop_region	GPUI 程序内	从循环编辑清除后，弹层关闭且循环点不再存在。
 弹层	dialog-cancel	关闭 / 取消	src/view.rs:13384	dialog_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	选中匿名音频后，点确认弹层的取消，曲库保持三首。
 弹层	dialog-ok	primary_label	src/view.rs:13402	dialog_layer	触发后观察 confirm	GPUI 程序内	重新选同一份匿名 WAV，点确认导入后弹层关闭，曲库增加到四首。
-弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	待执行	
+弹层	picker-cancel	取消	src/view.rs:13620	picker_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	在节目选曲器中选一首后取消，草稿保持零首。
 弹层	picker-ok	选定曲目 / 添加所选曲目 / 替换曲目	src/view.rs:13630	picker_layer	触发后观察 confirm_song_picker	候选 GUI 部分	字幕和停用节目单测试已实际选定及添加匿名曲目；替换曲目的分支待执行
 设置	export-toggle		src/view.rs:13831	export_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	两次点击依次切换和恢复响度归一化偏好。
 设置	wall-custom	custom_name	src/view.rs:14350	wallpaper_settings	触发后观察 choose_custom_wallpaper	自动化部分	wallpaper_preserves_custom_video_path_and_display_preferences_after_reopening 与 oversized_local_wallpaper_fits_the_display_bitmap_budget；文件面板待 GUI
@@ -144,10 +144,10 @@ audio_tools	reveal-duplicate-{i}-{j}	在访达中显示	src/view/audio_tools.rs:
 audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/audio_tools.rs:1155	audio_tools_page	触发后观察 select_audio_copy	候选 GUI	真实选择与取消，跨页及跨组保留，最后一个文件无法选中且立即显示保护提示
 audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	旧版展开操作超时并采样。新签名候选两次打开 1,801 项，显示第 1 / 121 页，并可收起
 audio_tools	trash-duplicates	移入回收站	src/view/audio_tools.rs:1216	audio_tools_page	触发后观察 trash_selected_duplicates	候选 GUI 部分	真实确认显示跨组选中的 2 项；取消后保留全部 18 个样本，未执行实际移动
-playlist_tools	remove-playlist-link-{index}	移除	src/view/playlist_tools.rs:219	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
+playlist_tools	remove-playlist-link-{index}	移除	src/view/playlist_tools.rs:219	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	点移除首项，保留第二项，再经清空按钮归零。
 playlist_tools	stop-playlists	停止读取	src/view/playlist_tools.rs:261	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
 playlist_tools	add-playlist-url	加入列表	src/view/playlist_tools.rs:281	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	匿名 example.invalid 链接进入列表，显示 1/20
-playlist_tools	paste-playlist-urls	从剪贴板添加	src/view/playlist_tools.rs:302	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
+playlist_tools	paste-playlist-urls	从剪贴板添加	src/view/playlist_tools.rs:302	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	复制匿名无效域名链接及重复链接，点击从剪贴板添加并去重。无联网。
 playlist_tools	clear-playlist-urls	清空列表	src/view/playlist_tools.rs:316	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	错误场景验证后实际清空输入列表
 playlist_tools	read-playlists	读取歌单	src/view/playlist_tools.rs:328	playlist_page	触发后观察 start_playlist_migration	候选 GUI 部分	匿名无效 URL 显示读取失败且可清空；有效歌单未运行
 playlist_tools	preview-playlist-{index}	收起 / 预览	src/view/playlist_tools.rs:439	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
@@ -234,18 +234,18 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。 另用 GPUI 测试窗口验证实际样式按钮、独立关闭事件及 HUD 关闭。单独关闭样式保留 HUD；关闭 HUD 清除启用偏好。ASR 使用匿名空结果子进程，真实 macOS 点击和穿透仍待验。
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	GPUI 程序内	点击匿名史诗场景，三首缩为两首。
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
-曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
+曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	GPUI 程序内	真实曲目行更多控件打开当前匿名曲目的操作菜单，连续重开后保持对应曲目。
 曲库	folder-open	音乐文件夹	src/view.rs:4309	sidebar	打开隔离曲库目录管理	GPUI 程序内	点击侧栏打开音乐文件夹弹层，经关闭动作返回曲库。
 字幕	import-subtitle-media	导入口播音视频	src/view.rs:7331	subtitle_page	打开原生文件面板、明确目录和分类并导入	候选 GUI	24 kHz 匿名 WAV 实际导入 epic
 字幕	pending-stage	进行中状态	src/view.rs:7030	subtitle_page	生成期间行不能显示待生成，切页后仍可在侧栏看到在处理	候选 GUI	首次识别「生成中」、重新识别「正在重新生成」，任务栏均为「字幕处理中」
-字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	待执行	
+字幕	segment-row	字幕分段选择	src/view.rs:6524	segment_editor_page	选中后反馈并可编辑	GPUI 程序内	点第二行后选中，文本栏显示对应匿名分段。
 歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	GPUI 程序内	打开带两段字幕的匿名曲目，实际点击 LRC／SRT 并验证选中的导出格式。点第二行跳至 1.4 秒，先取消导出，再由同一按钮保存 SRT 并读回匿名文本。
 歌曲和歌词	now-playing-lyrics	生成文本回流到播放页	src/view.rs:7781	now_playing_page	当前曲目显示识别文字和高亮	候选 GUI	显示 1 段识别结果与生成完成信息
 底栏	transport-play	播放／暂停	src/view.rs:8283	player_bar	播放与暂停图标切换且位置更新	候选 GUI	实际启动 Alpha，队列切换 Beta 后暂停，图标相应改变
 底栏	transport-player-mode	播放模式	src/view.rs:8528	player_bar	切换后图标和提示同步	GPUI 程序内	底栏点击依次切换单曲循环、随机和顺序，偏好随之更新。
 底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	候选 GUI 部分	点时间轨后 Beta 位置跳到 0:03；拖动未验证 GPUI 拖动从四分之一至约三分之二，验证实际音频位置更新且松手结束拖动。
 底栏	transport-volume	音量拖动、静音	src/view.rs:8400	player_bar	图标和音量同步且持久	基线 GUI 部分	实际点静音；拖动和持久待测 GPUI 拖动音量并验证最终比例，读取已刷新的临时偏好文件，数值一致；原生拖动待验。
-设置	asr-advanced	模型高级设置	src/view.rs:10292	models_settings	展开和收起高级入口	待执行	
+设置	asr-advanced	模型高级设置	src/view.rs:10292	models_settings	展开和收起高级入口	GPUI 程序内	模型页较高测试视口内展开和收起实际高级入口。
 设置	font-picker-selection	选择字体	src/view.rs:10924	font_picker	选择后显示预览且持久	待执行	
 设置	wallpaper-preset	壁纸预设选择	src/view.rs:14399	wallpaper_settings	点击后预览和选中态一致	待执行	
 节目单	schedule-expand	展开节目及安排	src/view.rs:15030	schedule_page	折叠和展开指定节目	候选 GUI	展开已停用的匿名节目，核对曲目和时段
@@ -256,6 +256,6 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 字幕	editor-live-validation	修改字幕时间时校验提示	src/view.rs	segment_editor_page	错误出现在无效时间，合法后不需另一次保存就消失	候选 GUI	合法结束时间输入后，当场清除旧错误；保存后可返回字幕页
 底栏	queue-open-switch	打开队列、播放其中一首、关闭	src/view.rs	queue_layer	队列曲目、当前播放和关闭状态同步	候选 GUI	快捷键显示 2 首，切换 Beta，Esc 关闭且底栏保留 Beta
 曲库	catalog-row-favorite	收藏／取消收藏	src/view.rs	song_list	通知和收藏列表计数及时更新	候选 GUI	加入匿名曲目为 1 首，取消后空状态与操作提示可见
-节目单	schedule-pick-and-arrange	添加曲目、按曲目时长排期	src/view.rs	schedule_editor	选中的歌曲和起止时间进入待保存时段	候选 GUI	选中匿名 Alpha 后自动排入已停用节目，保存的详情显示该曲目
+节目单	schedule-pick-and-arrange	添加曲目、按曲目时长排期	src/view.rs	schedule_editor	选中的歌曲和起止时间进入待保存时段	候选 GUI	选中匿名 Alpha 后自动排入已停用节目，保存的详情显示该曲目 用真实 GPUI 选曲控件加入匿名两首，从安排按钮生成先后不重叠的时间段。
 音频工具	duplicate-page-navigation	上一页文件／下一页文件	src/view/audio_tools.rs	audio_tools_page	可达最后一页，边界正确，保留跨页选择	候选 GUI	1,801 项可双向翻页；另测 16 项组的末页仅有第 16 项，下一页禁用
 音频工具	duplicate-group-navigation	上一组／下一组	src/view/audio_tools.rs	audio_tools_page	切换组后从第一页开始，保留跨组选择	候选 GUI	实际在 16 项和 2 项组之间往返，保留跨组选中，返回首组回第一页，首末组的外向按钮禁用
