@@ -139,3 +139,5 @@
 - 改进的被动探针在独立目标、已校验二进制和签名下完成五对启动。两边首个非零 Metal 呈现 526.41→561.77 ms（中位数），观测范围重叠。追回了十个启动呈现值，首次实际可操作画面仍缺证据；`target/ux-perf/passive-startup-abba/passive-startup-summary.json` 和原始十份 App 日志已留档。
 
 - 新版取消的签名程序内集成通过，`target/ux-perf/subtitle-cancel-fixture-qa/app.log` 保留生成→重做中取消→重新启用→再次生成。测试确认旧 SRT 完整保留，识别子进程已经结束。该诊断使用临时识别替身验证同一工作区逻辑、实际 FFmpeg 和子进程协议，正式调试包不含诊断逻辑。
+
+- 已在离线缓存的 GPUI 0.2.2 建立内存窗口测试。独立工作树 `target/ux-perf/interaction-test-source` 使用一次性 GPUI 副本，测试平台补充了受控文件选择结果、帧回调和控件边界查询；无需真实窗口权限。首批三条流程均通过，矩阵新增 10 项 GPUI 程序内结果，另补首个输入及 HUD 热区回调证据。日志 `target/ux-perf/interaction-{sidebar_and_first_input,subtitle_cancel_and_close,hud_pointer_handlers}.log`。

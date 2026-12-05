@@ -1,6 +1,6 @@
 区域	控件或交互	可见文案	入口源码	渲染段	验收观察	证据	结果或界限
-曲库与导航	search-clear	清除搜索	src/view.rs:4469	topbar	触发后观察 clear_search	待执行	
-曲库与导航	open-library-search	搜索曲库	src/view.rs:4499	topbar	触发后观察 focus_search	待执行	
+曲库与导航	search-clear	清除搜索	src/view.rs:4469	topbar	触发后观察 clear_search	GPUI 程序内	输入 Alpha 后列表只剩一首，点清除恢复三首。
+曲库与导航	open-library-search	搜索曲库	src/view.rs:4499	topbar	触发后观察 focus_search	GPUI 程序内	从文生语音页点搜索曲库，真实 GPUI 回调回到曲库并获得输入焦点。
 曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	自动化部分	离线 imports_scans_and_updates_metadata_across_five_formats 验证程序内复制与扫描；原生曲库导入面板待验。
 曲库与导航	tool-config	设置	src/view.rs:4526	topbar	触发后观察 open_settings	候选 GUI	真实设置打开
 曲库与导航	hero-play	播放全部	src/view.rs:4618	main_column	触发后观察 play_key	待执行	
@@ -11,12 +11,12 @@
 曲库与导航	scenes-next	下一组分类	src/view.rs:4712	main_column	触发后观察 可见状态、选值或目标页	待执行	
 曲库与导航	tool-category	新增分类	src/view.rs:4729	main_column	触发后观察 open_category_dialog	待执行	
 曲库与导航	tool-sort	按曲名 A–Z / 默认推荐	src/view.rs:4774	main_column	触发后观察 可见状态、选值或目标页	自动化部分	recommended_order_survives_rescan_and_only_applies_in_default_sort 与 title_sort_uses_chinese_collation_and_stable_keys；排序按钮入口待 GUI
-曲库与导航	select-songs	退出多选 / 多选	src/view.rs:4798	main_column	触发后观察 可见状态、选值或目标页	待执行	
-曲库与导航	batch-select-visible	选中当前列表	src/view.rs:5089	batch_bar	触发后观察 可见状态、选值或目标页	待执行	
+曲库与导航	select-songs	退出多选 / 多选	src/view.rs:4798	main_column	触发后观察 可见状态、选值或目标页	GPUI 程序内	进入并退出多选，内部选中状态与入口一致。
+曲库与导航	batch-select-visible	选中当前列表	src/view.rs:5089	batch_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	三首匿名曲目全部选中，数量正确。
 曲库与导航	batch-move	移动	src/view.rs:5100	batch_bar	触发后观察 default_import_target / selected_keys	待执行	
 曲库与导航	batch-export	导出	src/view.rs:5109	batch_bar	触发后观察 export_selected	待执行	
 曲库与导航	batch-trash	移到曲库回收站	src/view.rs:5112	batch_bar	触发后观察 trash_keys / selected_keys	待执行	
-曲库与导航	batch-clear	取消选择	src/view.rs:5124	batch_bar	触发后观察 可见状态、选值或目标页	待执行	
+曲库与导航	batch-clear	取消选择	src/view.rs:5124	batch_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击取消选择后选中集合清空。
 曲库与导航	library-recovery-folders	管理音乐文件夹… / 添加文件夹…	src/view.rs:5164	library_recovery_actions	触发后观察 open_folders_modal / add_library_folders	待执行	
 曲库与导航	library-retry	重新扫描	src/view.rs:5189	library_recovery_actions	触发后观察 rescan	待执行	
 曲库与导航	library-empty-action	label	src/view.rs:5301	song_list	触发后观察 clear_search / import_files	待执行	
@@ -33,16 +33,16 @@
 字幕	open-vocals / open-accompaniment	打开人声／伴奏	src/view.rs:7180	subtitle_page	触发后观察 open_separated_audio	自动化部分	separated_audio_uses_verified_local_artifacts_and_rejects_incomplete_files；各原生音轨打开待 GUI
 字幕	reveal-vocals / reveal-accompaniment / reveal-srt / reveal-lrc	在访达显示音轨或字幕	src/view.rs:7244	subtitle_page	触发后观察 reveal_subtitle_delivery	候选 GUI 部分	未分离记录预览仅显示 SRT/LRC；打开访达和有音轨两种状态待跑
 字幕	generate-selected-subtitle	选择曲目…	src/view.rs:7302	subtitle_page	触发后观察 open_song_picker	候选 GUI	真实带筛选的选择曲目弹层，搜索匿名语音并加入待生成
-字幕	cancel-subtitle-import	导入口播音视频	src/view.rs:7316	subtitle_page	打开导入口播音视频的原生面板，取消返回，列表没有新增条目	待执行	完成导入另有一行记录，取消待验收
-字幕	refresh-subtitles	刷新	src/view.rs:7326	subtitle_page	触发后观察 reload_subtitle_catalog	待执行	
+字幕	cancel-subtitle-import	导入口播音视频	src/view.rs:7316	subtitle_page	打开导入口播音视频的原生面板，取消返回，列表没有新增条目	GPUI 程序内	同一入口两次模拟原生面板返回取消，忙状态解除，目录和待办无新增，未触发 macOS 面板。
+字幕	refresh-subtitles	刷新	src/view.rs:7326	subtitle_page	触发后观察 reload_subtitle_catalog	GPUI 程序内	真实按钮回调刷新匿名空列表，未增加待办。
 字幕	subtitle-separation-enabled	人声分离	src/view.rs:7390	subtitle_page	触发后观察 update_settings	候选 GUI	真实关闭人声分离，使用原始音频完成识别
 字幕	confirm-generate-subtitle	生成字幕…	src/view.rs:7408	subtitle_page	触发后观察 process_track_audio	候选 GUI	看到识别第 1/1 段及成功记录
 字幕	subtitle-cancel-sherpa	取消安装	src/view.rs:7420	subtitle_page	触发后观察 cancel_sherpa_runtime_install	待执行	
 字幕	subtitle-install-sherpa	一键安装推理库	src/view.rs:7431	subtitle_page	触发后观察 start_sherpa_runtime_install	待执行	
 字幕	subtitle-enable-asr	启用识别模型	src/view.rs:7448	subtitle_page	触发后观察 load_asr_model	候选 GUI	实际启用并看到模型就绪
 字幕	subtitle-model-settings	模型设置 / 打开模型设置	src/view.rs:7466	subtitle_page	触发后观察 open_settings_page	待执行	
-弹层	close-remember	记住这次选择，下次不再询问	src/view.rs:8684	close_layer	触发后观察 可见状态、选值或目标页	待执行	
-弹层	close-cancel	取消	src/view.rs:8700	close_layer	触发后观察 可见状态、选值或目标页	待执行	
+弹层	close-remember	记住这次选择，下次不再询问	src/view.rs:8684	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	模拟窗口关闭触发弹层，点击记住后标记设置，取消并重开后标记重置。
+弹层	close-cancel	取消	src/view.rs:8700	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	关闭弹层点击取消后主窗仍能重新触发关闭确认。
 弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	待执行	
 弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	待执行	
 设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	待执行	
@@ -224,14 +224,14 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
 曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	真实键盘五圈记录与单独的程序内两对采样已保留。后者每边五圈含大／小搜索及滚动，冷却 RSS 接近平台，物理回落结果方向不一致。
-导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	五对启动被动探针首个非零 Metal 时间中位数 526.41→561.77 ms；真实七入口各五轮，共 70 个呈现值。启动首次实际可操作时间仍待验。
+导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	五对启动被动探针首个非零 Metal 时间中位数 526.41→561.77 ms；真实七入口各五轮，共 70 个呈现值。启动首次实际可操作时间仍待验。 内存平台首帧渲染后真实侧栏回调接受输入，未测 macOS 首次可操作时间。
 字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	旧签名候选 GUI 已确认往返保留字幕及歌词。新版签名程序内用匿名识别替身验证重做时切页、取消活跃子进程、原 SRT 字节和时间戳保留、重新启用及再次生成。点击新版按钮与真实模型下的取消仍待验。
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
 系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。
-系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证
+系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	待执行	
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	待执行	
@@ -242,7 +242,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 歌曲和歌词	lyrics-selected-format	歌词 SRT 和 LRC 切换	src/view.rs:7597	track_lyrics_panel	所选格式反馈及读入	待执行	
 歌曲和歌词	now-playing-lyrics	生成文本回流到播放页	src/view.rs:7781	now_playing_page	当前曲目显示识别文字和高亮	候选 GUI	显示 1 段识别结果与生成完成信息
 底栏	transport-play	播放／暂停	src/view.rs:8283	player_bar	播放与暂停图标切换且位置更新	候选 GUI	实际启动 Alpha，队列切换 Beta 后暂停，图标相应改变
-底栏	transport-player-mode	播放模式	src/view.rs:8528	player_bar	切换后图标和提示同步	待执行	
+底栏	transport-player-mode	播放模式	src/view.rs:8528	player_bar	切换后图标和提示同步	GPUI 程序内	底栏点击依次切换单曲循环、随机和顺序，偏好随之更新。
 底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	候选 GUI 部分	点时间轨后 Beta 位置跳到 0:03；拖动未验证
 底栏	transport-volume	音量拖动、静音	src/view.rs:8400	player_bar	图标和音量同步且持久	基线 GUI 部分	实际点静音；拖动和持久待测
 设置	asr-advanced	模型高级设置	src/view.rs:10292	models_settings	展开和收起高级入口	待执行	
