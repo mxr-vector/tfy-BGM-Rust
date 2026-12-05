@@ -44,7 +44,7 @@
 弹层	close-remember	记住这次选择，下次不再询问	src/view.rs:8684	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	模拟窗口关闭触发弹层，点击记住后标记设置，取消并重开后标记重置。
 弹层	close-cancel	取消	src/view.rs:8700	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	关闭弹层点击取消后主窗仍能重新触发关闭确认。
 弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	测试窗口关闭时显示选择，勾选记忆后选退出，退出偏好更新。原生进程退出待验。
-弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	待执行	
+弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	AppKit 程序内	新签名测试副本从记住的关闭偏好开始，其自身调用真实 NSWindow 关闭动作后 App 进入隐藏，状态栏恢复显示并可退出。关闭弹层中原生点选该按钮仍待验。
 设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	模型设置页取消按钮使隔离安装令牌转为取消中。
 设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型页向测试平台请求隔离路径，未调用 Finder。
 设置	sherpa-runtime-reinstall	重新安装	src/view.rs:9555	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
@@ -99,7 +99,7 @@
 弹层	menu-loop	编辑 A/B 循环点	src/view.rs:12648	action_menu_layer	触发后观察 open_loop_editor	GPUI 程序内	从菜单打开循环编辑，保存在匿名曲目 0.25–1.50 秒的启用区间。
 弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	自动化部分	离线 ffmpeg_export_reaches_all_loudness_targets 和导出保留来源测试通过；曲目菜单与原生目标面板待验。 实际曲目菜单打开测试保存选择器，取消回到曲库，无导出。真实 macOS 面板待验。
 弹层	menu-reveal	在 Finder 中显示	src/view.rs:12669	action_menu_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	从匿名曲目菜单触发显示路径，测试平台收到所选曲目路径并收起菜单。Finder 未启动。
-弹层	menu-separate	分离中… / 分离人声与伴奏	src/view.rs:12682	action_menu_layer	触发后观察 process_track_audio	待执行	
+弹层	menu-separate	分离中… / 分离人声与伴奏	src/view.rs:12682	action_menu_layer	触发后观察 process_track_audio	GPUI 程序内	从曲目菜单对分离进行中的匿名曲目再次点击，关闭菜单并反馈正在处理，不新增任务。真实 UVR 分离另有签名 App API 配对，正常从菜单启动待验。
 弹层	menu-generate-subtitle	生成字幕	src/view.rs:12696	action_menu_layer	触发后观察 open_subtitle_generation	GPUI 程序内	从曲目菜单进入字幕页并把该曲加入待生成列表。
 弹层	menu-delete-stems	删除分离产物	src/view.rs:12732	action_menu_layer	触发后观察 remove_separated_audio	GPUI 程序内	曲目菜单对匿名分离清单显示删除，取消不删除，确认移除两份临时音轨并保留原始曲目。
 弹层	menu-trash	移到曲库回收站	src/view.rs:12754	action_menu_layer	触发后观察 trash_key	GPUI 程序内	匿名曲目先取消确认仍存在，再确认移入曲库临时回收站，曲库少一首。
@@ -185,7 +185,7 @@ speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	spee
 speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	交付区取消按钮也能操作新的隔离运行库安装令牌。
 speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	GPUI 程序内	引擎缺失条件下实点交付区入口，正确到达模型设置。
 speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	候选 GUI	实际取消显示「语音任务已取消」；可立即重新合成
-speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	待执行	
+speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	GPUI 程序内	在匿名脚本已就绪而本地参考音频缺失的测试状态，实际点交付主按钮，回到并展开第二步音色设置。实际合成已有另一行原生证据。
 speech_tools	voice-cat-{}	candidate.label()	src/view/speech_tools.rs:1809	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击英语类别，程序内筛选状态更新且候选数重置。
 speech_tools	edge-voice-{}	label	src/view/speech_tools.rs:1828	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从隔离目录选择 en-US-AriaNeural，选中值更新并收起面板。
 speech_tools	more-edge-voices	显示更多音色	src/view/speech_tools.rs:1879	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击后可渲染音色数量上限从 18 扩至 36。

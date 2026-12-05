@@ -190,3 +190,6 @@
 - `aeb2df4` 已保存取消令牌和匿名路径。本批增加 6 行，真实控件重新检查并分别取消／确认移除临时语音模型和匿名分离目录，原音频保留；损坏 WAV 触发实际索引失败，可展开／收起，声纹取消令牌生效，运行库路径请求被测试平台捕获。日志 `target/ux-perf/interaction-{remove_anonymous_model_files,remove_anonymous_separated_files,audio_failure_and_embedding_cancel,reveal_anonymous_runtime}.log`。
 - 当前是 62 完整 GUI、13 部分 GUI、156 其他证据、2 受阻、27 待执行。阶段分支和对照 `20c0eb2` 可通过 `target/ux-perf/handoff/` 内最新提交同名 bundle 和 SHA-256 复核，空仓库验证详情随包。实际调试入口使用 `TFY-BGM-UX-Perf-Report-Focus.app`。使用 `interaction-test-repro/` 的匿名环境复跑本轮控制。原分支工作树和已装 App 保持原状，没有推送或合并。
 - 下一个具体任务是在已授权且确认无新提示的真实签名测试会话中先测启动首个可操作时刻，再从曲库导入的原生文件面板执行取消和回到输入焦点，并补原地点 HUD 与菜单点选。另需独立、已核实可用的真实推理模型目录验证本地安装、加载、重做与取消。按现有要求不给原生操作发新批准卡。麦克风、登录项及原生 Finder 路径按保护范围保留。整套必要 UI、修复回归和性能条件完成以前分支只留本地。
+
+- `65e0a4c` 已提交临时删除及索引异常。本批补 3 行。签名探针 `target/ux-perf/TFY-BGM-Tray-Close-Probe.app` 由自身调用真实 AppKit 窗口关闭动作，在记住隐藏到菜单栏情况下实际隐藏、用自身状态栏菜单恢复并正常退出，日志 `tray-window-close-probe.log`。GPUI 用例验证进行中的分离不会被曲目菜单重复启动，以及缺参考音色时文生语音交付主按钮回到声音设置，日志 `interaction-active_separation_and_primary_speech_action.log`。打开系统托盘菜单并实际鼠标点选仍待验。
+- 当前完整原生 GUI 62、部分原生 GUI 13、其他证据 159、明确受阻 2、待执行 24。测试复跑目录已更新到 33 个匿名流程；对应正式调试包仍为 `TFY-BGM-UX-Perf-Report-Focus.app`。本机所用对照基线含在最新单分支完整 bundle，`target/ux-perf/handoff/latest-bundle.txt` 记当前包名与完整提交。下一项是最新调试副本首次实际可操作，以及原生文件面板和状态栏的真实鼠标／键盘动作。独立推理模型、麦克风、系统登录项等边界与上条相同。
