@@ -338,7 +338,13 @@ def main():
     model = None
     if args.model_config:
         seed = json.loads(args.model_config.read_text())
-        model = {key: seed[key] for key in ("modelsDir", "lastAsrModel")}
+        model_root = seed.get("modelsDir")
+        if not isinstance(model_root, str) or not model_root.strip():
+            parser.error("--model-config needs an explicit isolated modelsDir")
+        models = Path(model_root).expanduser().resolve()
+        if models.is_relative_to((Path.home() / "Downloads").resolve()):
+            parser.error("--model-config must use an isolated modelsDir outside Downloads")
+        model = {"modelsDir": str(models), "lastAsrModel": seed["lastAsrModel"]}
         model["taskTimeout"] = args.task_timeout
         model["childFootprintLimit"] = args.child_physical_limit
         fixture = args.base_fixture.resolve()

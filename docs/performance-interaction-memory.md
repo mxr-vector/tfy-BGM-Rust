@@ -63,7 +63,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-memory-probe.py \
 
 ASR 子进程峰值物理占用为 1,357.05–1,520.77 MiB，独立于分离子进程。每次双轨都生成 SRT、LRC、人声、伴奏。进程退出后明确卸载 ASR，四次冷却窗口均未采到子进程。候选主进程峰值约 175–176 MiB，卸载尾部约 169–170 MiB。串行把双轨分离的物理峰值减半，代价是在这个短输入上增加约六秒等待。该实验经过签名 App 的 API，原生界面过程仍需验收。
 
-原样本、阶段和逐进程汇总在 `target/ux-perf/subserial/{1-baseline,1-candidate,2-candidate,2-baseline}` 的 `samples.tsv`、`stages.jsonl`、`summary.json`。复跑长曲命令时可在这些参数基础上改用两只对应签名包、`fixture`、新的输出目录，并追加 `--model-config 匿名配置目录/prefs.json --cycles 2`。该参数只读取已装模型目录和 Qwen 模型标识。
+原样本、阶段和逐进程汇总在 `target/ux-perf/subserial/{1-baseline,1-candidate,2-candidate,2-baseline}` 的 `samples.tsv`、`stages.jsonl`、`summary.json`。复跑长曲命令时可在这些参数基础上改用两只对应签名包、`fixture`、新的输出目录，并追加 `--model-config 匿名配置目录/prefs.json --cycles 2`。该参数只读取显式指定的隔离模型目录和 Qwen 模型标识，复跑应先准备位于工作树或独立测试路径的模型。此前配对使用的默认模型路径由 App 解析到下载目录下的应用模型文件夹。其数据作为已完成基线保留。
 
 
 ## 一分钟口播复测
