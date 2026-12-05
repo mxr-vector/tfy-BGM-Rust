@@ -232,3 +232,6 @@
 
 - 接回时实际分支为 `1975f72`，包含 `ab44014` 之后六个已落盘提交。当前 260 行为完整原生 78、部分原生 10、其他证据 161、受阻 2、待执行 9。保持既有真实模型和脚本记录，未重复原生操作。
 - 新增节目单替换既有曲目的 GPUI 程序内流程。停用节目的两行经实际选曲器添加，点第一行替换并保存后，仅首行曲目改变，首行时间槽及第二行完整保留。日志 `target/ux-perf/interaction-schedule_replace_preserves_slot_and_saves.log`。对应行仍保留部分原生证据。
+
+- `3d02efe` 已提交节目替换。本批用既有签名副本、隔离的真实 Qwen3 权重和 3.53 秒匿名 WAV 运行失败切换对照。坏模型明确失败，旧会话与记忆 ID 保留，仍正确产生一段文字。证据 `target/ux-perf/asr-rejected-switch-20261205/{tasks.jsonl,retained-model.srt}`，API 验证，错误原生呈现待验。
+- 实际 CLAP 和 ONNX Runtime 的程序内对照通过。手动生成 3 个匿名样本的声纹后，移调 5 半音、改速和谐波的 10.13 秒查询将同旋律对照列为「相似版本」83% 首位，其余两首各 22%。证据 `target/ux-perf/interaction-real_embedding_matches_transposed_version.log`，没有把已有「同一录音」结果当作跨版本复核。
