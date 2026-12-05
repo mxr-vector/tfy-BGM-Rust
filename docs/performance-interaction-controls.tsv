@@ -1,7 +1,7 @@
 区域	控件或交互	可见文案	入口源码	渲染段	验收观察	证据	结果或界限
 曲库与导航	search-clear	清除搜索	src/view.rs:4469	topbar	触发后观察 clear_search	GPUI 程序内	输入 Alpha 后列表只剩一首，点清除恢复三首。
 曲库与导航	open-library-search	搜索曲库	src/view.rs:4499	topbar	触发后观察 focus_search	GPUI 程序内	从文生语音页点搜索曲库，真实 GPUI 回调回到曲库并获得输入焦点。
-曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	自动化部分	离线 imports_scans_and_updates_metadata_across_five_formats 验证程序内复制与扫描；原生曲库导入面板待验。 测试平台从曲库顶部真实按钮触发面板，先取消且不增曲，再选择匿名 WAV，分别取消和完成确认弹层。实际 macOS 面板待验。
+曲库与导航	tool-import	导入音乐	src/view.rs:4514	topbar	触发后观察 import_files	候选 GUI（原生面板）	2026-12-05 在 1,802 首与 16 首匿名库用真实 macOS 打开面板验证：Esc 与 Cancel 按钮两条取消路径均关闭面板且曲库不变、无新增文件；16 首库导入匿名 WAV 后 16→17，库内文件与源文件 sha256 一致，ffprobe 为 pcm_s16le／16 kHz／单声道／8.000 s；确认弹层点取消不增曲。
 曲库与导航	tool-config	设置	src/view.rs:4526	topbar	触发后观察 open_settings	候选 GUI	真实设置打开
 曲库与导航	hero-play	播放全部	src/view.rs:4618	main_column	触发后观察 play_key	GPUI 程序内	从控件启动匿名三首播放队列。
 曲库与导航	hero-shuffle	随机试听	src/view.rs:4631	main_column	触发后观察 guard_library_playback / smart_pick_start / play_key	GPUI 程序内	真实控件启动随机试听曲目并保留完整三首队列。
@@ -44,7 +44,7 @@
 弹层	close-remember	记住这次选择，下次不再询问	src/view.rs:8684	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	模拟窗口关闭触发弹层，点击记住后标记设置，取消并重开后标记重置。
 弹层	close-cancel	取消	src/view.rs:8700	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	关闭弹层点击取消后主窗仍能重新触发关闭确认。
 弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	测试窗口关闭时显示选择，勾选记忆后选退出，退出偏好更新。原生进程退出待验。
-弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	AppKit 程序内	新签名测试副本从记住的关闭偏好开始，其自身调用真实 NSWindow 关闭动作后 App 进入隐藏，状态栏恢复显示并可退出。关闭弹层中原生点选该按钮仍待验。
+弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	候选 GUI（原生）	2026-12-05 真实点击窗口红灯弹出「关闭听风吟」，点「最小化到菜单栏」后主窗口 onscreen=false、偏好 minimizeToTray=true；再次启动同一二进制经单实例套接字唤醒可恢复窗口，二次进程立即退出。系统状态栏图标在本机工具下无 AX 元素且无法截取，右键菜单仍未验。
 设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	模型设置页取消按钮使隔离安装令牌转为取消中。
 设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型页向测试平台请求隔离路径，未调用 Finder。
 设置	sherpa-runtime-reinstall	重新安装	src/view.rs:9555	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
@@ -53,8 +53,8 @@
 设置	asr-download-cancel	正在取消 / 取消下载	src/view.rs:9871	asr_model_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型设置页所选下载的取消按钮实际改变独立 ASR 下载令牌。
 设置	asr-enabling	启用中…	src/view.rs:9902	asr_model_card	触发后观察 可见状态、选值或目标页	待执行	
 设置	asr-unload	停用	src/view.rs:9921	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	点停用结束匿名子进程并清除启动恢复设置。
-设置	asr-enable-default	启用模型	src/view.rs:9936	asr_model_card	触发后观察 load_asr_model	待执行	
-设置	asr-download	补齐下载 / 下载模型	src/view.rs:9981	asr_model_card	触发后观察 start_model_download	待执行	
+设置	asr-enable-default	启用模型	src/view.rs:9936	asr_model_card	触发后观察 load_asr_model	候选 GUI 部分	2026-12-05 在隔离模型目录完成真实下载并自动启用，状态显示「已启用 · 用于字幕与桌面歌词（重启恢复）」，点「检查完整性」提示 9 个文件的名称和大小均符合清单。尚未用短匿名 WAV 跑一次真实识别产出字幕，本行仍缺该证据。
+设置	asr-download	补齐下载 / 下载模型	src/view.rs:9981	asr_model_card	触发后观察 start_model_download	候选 GUI（原生）	2026-12-05 从缺文件的隔离模型目录触发真实下载：界面显示「下载中 1/9 · conv_frontend.onnx · 35.9 / 941.3 MiB」与「取消下载」，约 2 分钟下完 9 个文件共 941 MiB，完整性校验通过后才标已启用。中断保护旧文件仍只有既有自动化覆盖，本轮未在真实下载中打断。
 设置	asr-clear-remembered	清除启动恢复	src/view.rs:10077	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	设置匿名会话恢复标记，再点击清除，临时偏好中的恢复标记移除。
 设置	asr-check-files	检查完整性	src/view.rs:10120	asr_model_card	触发后观察 scan_asr_models	GPUI 程序内	点击实际控件对隔离空模型目录重新核对，扫描返回且 UI 不进入下载。
 设置	asr-redownload	重新下载	src/view.rs:10132	asr_model_card	触发后观察 confirm_model_redownload	GPUI 程序内	有一个已识别的临时模型文件时，从模型设置打开重新下载确认并取消。未产生下载任务，文件内容、目录和复查计数均保留。实际确认下载及替换待验。
@@ -97,7 +97,7 @@
 弹层	menu-rename	编辑曲目	src/view.rs:12622	action_menu_layer	触发后观察 open_track_editor	GPUI 程序内	从曲目菜单进入编辑，保存匿名新标题并在快照读回。
 弹层	menu-move	移动到分类	src/view.rs:12632	action_menu_layer	触发后观察 default_import_target	GPUI 程序内	从菜单将临时 Gamma 曲目移到史诗分类，检查新分类和键。
 弹层	menu-loop	编辑 A/B 循环点	src/view.rs:12648	action_menu_layer	触发后观察 open_loop_editor	GPUI 程序内	从菜单打开循环编辑，保存在匿名曲目 0.25–1.50 秒的启用区间。
-弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	自动化部分	离线 ffmpeg_export_reaches_all_loudness_targets 和导出保留来源测试通过；曲目菜单与原生目标面板待验。 实际曲目菜单打开测试保存选择器，取消回到曲库，无导出。真实 macOS 面板待验。
+弹层	menu-export	导出音频	src/view.rs:12658	action_menu_layer	触发后观察 export_key	候选 GUI（原生面板）	2026-12-05 曲目菜单「导出音频」打开真实 macOS 保存面板，导出到隔离空目录得到 mp3／48 kHz／单声道／8.000 s／320 kbps；再次导出点 Cancel 后目录仍只有原文件、无 .part／.tmp，且可重试导出成功。保存面板每次默认落在个人 Downloads，不记忆上次目录。
 弹层	menu-reveal	在 Finder 中显示	src/view.rs:12669	action_menu_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	从匿名曲目菜单触发显示路径，测试平台收到所选曲目路径并收起菜单。Finder 未启动。
 弹层	menu-separate	分离中… / 分离人声与伴奏	src/view.rs:12682	action_menu_layer	触发后观察 process_track_audio	GPUI 程序内	从曲目菜单对分离进行中的匿名曲目再次点击，关闭菜单并反馈正在处理，不新增任务。真实 UVR 分离另有签名 App API 配对，正常从菜单启动待验。
 弹层	menu-generate-subtitle	生成字幕	src/view.rs:12696	action_menu_layer	触发后观察 open_subtitle_generation	GPUI 程序内	从曲目菜单进入字幕页并把该曲加入待生成列表。
@@ -224,14 +224,14 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms 另从 GPUI 驱动真实播放控件验证暂停、上一首和下一首，保留原签名 App API 证据等级。
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
 曲库	navigation-repeat-rss	反复切页后的 RSS	src/view.rs	navigate	多轮进入并返回各页后取稳定窗口，观察增长趋势	基线及候选系统采样	真实键盘五圈记录与单独的程序内两对采样已保留。后者每边五圈含大／小搜索及滚动，冷却 RSS 接近平台，物理回落结果方向不一致。
-导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	基线及候选系统采样部分	五对启动被动探针首个非零 Metal 时间中位数 526.41→561.77 ms；真实七入口各五轮，共 70 个呈现值。启动首次实际可操作时间仍待验。 内存平台首帧渲染后真实侧栏回调接受输入，未测 macOS 首次可操作时间。
+导航	first-paint	启动可操作、首次各页呈现与返回	src/view.rs	browse_page	同一输入至首个可操作帧的时间	候选 GUI＋外部计时	2026-12-05 外部计时（进程启动→真实点击搜索框→输入 Alpha→截图确认筛到 1 首）：候选 2.278–2.928 s、基线 2.285–2.899 s，两组完全重叠；每轮约 1.1–1.5 s 是工具送出首次点击前的固定开销，不能据此宣称快慢。基线包无源码身份标记，本轮未复核其对应 20c0eb2。
 字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	旧签名候选 GUI 已确认往返保留字幕及歌词。新版签名程序内用匿名识别替身验证重做时切页、取消活跃子进程、原 SRT 字节和时间戳保留、重新启用及再次生成。点击新版按钮与真实模型下的取消仍待验。
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	GPUI 程序内	GPUI 测试窗口精确缩至 1020×680，能打开字体、滚动到壁纸填充选项并关闭设置。原生拖动和外观仍待验。
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
-系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。 独立签名诊断包使用自己的 AppKit 菜单项验证隐藏后显示窗口，随后由退出项使进程正常退出。真实系统右键与点选菜单待验。
-系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。 另用 GPUI 测试窗口验证实际样式按钮、独立关闭事件及 HUD 关闭。单独关闭样式保留 HUD；关闭 HUD 清除启用偏好。ASR 使用匿名空结果子进程，真实 macOS 点击和穿透仍待验。
+系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	2026-12-05 隐藏到菜单栏后再次启动同一二进制，二次进程立即退出并唤醒主实例恢复窗口。系统状态栏图标在本机工具下无 AX 元素且无法截取，真实右键菜单与点选仍未验。
+系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI（原生）	2026-12-05 真实 ASR 模型启用后打开悬浮窗：显示上一行／当前行／下一行并有逐字高亮；锁定后只剩「解锁」，解锁后三按钮恢复；「歌词样式」打开真实设置窗口，字号 24→26 pt 落盘并在悬浮窗生效；只关样式窗后悬浮窗保留；点「关闭」后悬浮窗消失且 desktopLyricsEnabled=false。拖动与锁定后鼠标穿透未验：工具合成拖拽不能移动任何窗口；锁定后点击未穿透到下层主窗口，而同一屏幕点直接点主窗口可把进度从 0.811 跳到 3.601，需真实鼠标复验。
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	GPUI 程序内	点击匿名史诗场景，三首缩为两首。
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
 曲库	song-menu	曲目行菜单	src/view.rs:5656	song_row	打开当前曲目的操作菜单	GPUI 程序内	真实曲目行更多控件打开当前匿名曲目的操作菜单，连续重开后保持对应曲目。
