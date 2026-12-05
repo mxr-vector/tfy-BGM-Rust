@@ -219,7 +219,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 设置	app-route-add-remove	添加及移除应用输出	src/view.rs:10949	playback_settings	路由计数改变并显示设备	候选 GUI	隔离 BlackHole 路由 1→2→1，实际显示有设备名的添加与移除确认
 系统	native-login-item	登录时启动	src/view.rs:10742	general_settings	需系统授权改变登录启动	阻塞	本轮范围无系统设置变化
 系统	native-microphone	录音和系统授权	src/microphone.rs	record	授权后录音，拒绝时可恢复	阻塞	真实麦克风未启用，待授权
-系统	native-menus	应用/文件/编辑/前往/播放	src/main.rs	install_menus	菜单按项目分组，常用项目可达	基线 GUI 结构	AX 检查了菜单实例，未逐菜单触发
+系统	native-menus	应用/文件/编辑/前往/播放	src/main.rs	install_menus	菜单按项目分组，常用项目可达	基线 GUI 结构	AX 检查了菜单实例，未逐菜单触发 使用实际菜单注册表及 GPUI 动作分发，程序内验证前往 6 路、文件导入取消和文件夹管理、设置、搜索键入、播放／切歌／队列／播放页和退出请求。macOS 菜单实际弹出、编辑系统转发及命中仍待验。
 曲库	loopback-start	签名 App 启动	scripts/workspace-perf-probe.py	probe	匿名目录返回 1,802 首且 ready	基线及候选 App API	五次交错复测正中值 355.8→380.7 ms；真实 GUI 首次可操作帧仍待测
 底栏	loopback-play	播放及下一首	scripts/workspace-perf-probe.py	probe	首曲与下一首均进入播放	基线及候选 App API	五次交错复测首曲 30.9→18.9 ms、切歌 29.5→31.4 ms 另从 GPUI 驱动真实播放控件验证暂停、上一首和下一首，保留原签名 App API 证据等级。
 曲库	system-sampling	空闲与播放时的 CPU/RSS 和线程采样	scripts/workspace-perf-probe.py	probe	同版本环境下复测相同窗口	基线及候选系统采样	五次交错复测曲库播放单核 CPU 39.54%→27.57%，空闲均为 5.98%
@@ -230,7 +230,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
 外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
-系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。
+系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。 独立签名诊断包使用自己的 AppKit 菜单项验证隐藏后显示窗口，随后由退出项使进程正常退出。真实系统右键与点选菜单待验。
 系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。 另用 GPUI 测试窗口验证实际样式按钮、独立关闭事件及 HUD 关闭。单独关闭样式保留 HUD；关闭 HUD 清除启用偏好。ASR 使用匿名空结果子进程，真实 macOS 点击和穿透仍待验。
 曲库	scene-tile	场景卡片	src/view.rs:5036	category_shelf	切换类别并更新计数	GPUI 程序内	点击匿名史诗场景，三首缩为两首。
 曲库	track-row	曲目行、双击和选择	src/view.rs:5519	song_row	双击试听，批量模式切换选中	候选 GUI 部分	实际通过合成语音行开启播放；批量待测
