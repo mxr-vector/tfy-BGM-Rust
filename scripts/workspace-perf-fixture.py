@@ -49,6 +49,7 @@ def make_config(path, port, appearance="dark"):
     path.joinpath("config.json").write_text(json.dumps({"api": {"port": port, "token": "anonymous-perf"}}))
     path.joinpath("prefs.json").write_text(json.dumps({
         "minimizeToTray": False, "autostart": False, "autoplayOnStart": False,
+        "modelsDir": str((path / "models").resolve()),
     }))
     path.joinpath("appearance.json").write_text(json.dumps(appearance))
 
