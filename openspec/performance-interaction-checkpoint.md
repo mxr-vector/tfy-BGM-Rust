@@ -183,3 +183,6 @@
 
 - `101b45f` 已保存模型维护及输出控件。本批增加 6 行，验证临时曲库掉线后管理入口及恢复扫描，并从实际声音入口启动导入引用和匿名内置替身的试听、停止及模型路径请求。应用保持静音，无麦克风与 Finder 调用。原始日志 `target/ux-perf/interaction-{library_recovery,tts_local_source_and_reference}.log`。本地复跑补丁与同一匿名合成音已放入 `target/ux-perf/handoff/interaction-test-repro/`，两个补丁通过干净基线的 apply 检查。
 - 当前为完整 GUI 62、部分 GUI 13、其他证据 138、受阻 2、待执行 45。仍可补匿名取消令牌验证。模型下载、真实硬件、Finder 与系统状态仍按原边界记录。
+
+- `b721139` 已保存曲库掉线与试听。本批补 12 行，字幕、设置和文生语音各口的运行库／ASR 取消控件在相应进度状态下真实点击，核对隔离取消令牌；本地包选择取消不启动安装，三个文生语音入口均到模型设置。检索结果与重复组验证真实控件发出的匿名路径请求，查询取消设置独立令牌。原始日志 `target/ux-perf/interaction-{local_model_cancel_controls,audio_index_and_search_options}.log`。无实际网络任务、运行库安装或 Finder 启动。
+- 当前完整 GUI 62、部分 GUI 13、其他证据 150、受阻 2、待执行 33。正在验证隔离模型文件与匿名分离产物的两条删除流程，两者均包含取消及确认。

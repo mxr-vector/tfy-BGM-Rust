@@ -37,7 +37,7 @@
 字幕	refresh-subtitles	刷新	src/view.rs:7326	subtitle_page	触发后观察 reload_subtitle_catalog	GPUI 程序内	真实按钮回调刷新匿名空列表，未增加待办。
 字幕	subtitle-separation-enabled	人声分离	src/view.rs:7390	subtitle_page	触发后观察 update_settings	候选 GUI	真实关闭人声分离，使用原始音频完成识别
 字幕	confirm-generate-subtitle	生成字幕…	src/view.rs:7408	subtitle_page	触发后观察 process_track_audio	候选 GUI	看到识别第 1/1 段及成功记录
-字幕	subtitle-cancel-sherpa	取消安装	src/view.rs:7420	subtitle_page	触发后观察 cancel_sherpa_runtime_install	待执行	
+字幕	subtitle-cancel-sherpa	取消安装	src/view.rs:7420	subtitle_page	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	字幕页实际取消安装按钮使隔离运行库进度令牌转为取消中。
 字幕	subtitle-install-sherpa	一键安装推理库	src/view.rs:7431	subtitle_page	触发后观察 start_sherpa_runtime_install	待执行	
 字幕	subtitle-enable-asr	启用识别模型	src/view.rs:7448	subtitle_page	触发后观察 load_asr_model	候选 GUI	实际启用并看到模型就绪
 字幕	subtitle-model-settings	模型设置 / 打开模型设置	src/view.rs:7466	subtitle_page	触发后观察 open_settings_page	GPUI 程序内	未加载 ASR 时从字幕页实际按钮打开模型设置。
@@ -45,12 +45,12 @@
 弹层	close-cancel	取消	src/view.rs:8700	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	关闭弹层点击取消后主窗仍能重新触发关闭确认。
 弹层	close-quit	退出应用	src/view.rs:8715	close_layer	触发后观察 可见状态、选值或目标页	GPUI 程序内	测试窗口关闭时显示选择，勾选记忆后选退出，退出偏好更新。原生进程退出待验。
 弹层	close-tray	最小化到菜单栏	src/view.rs:8736	close_layer	触发后观察 set_tray_settings / hide_to_tray	待执行	
-设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	待执行	
+设置	sherpa-runtime-cancel	正在取消 / 取消	src/view.rs:9506	runtime_engine_card	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	模型设置页取消按钮使隔离安装令牌转为取消中。
 设置	sherpa-runtime-reveal	显示位置	src/view.rs:9543	runtime_engine_card	触发后观察 可见状态、选值或目标页	待执行	
 设置	sherpa-runtime-reinstall	重新安装	src/view.rs:9555	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
 设置	sherpa-runtime-install	一键安装	src/view.rs:9592	runtime_engine_card	触发后观察 start_sherpa_runtime_install	待执行	
-设置	sherpa-runtime-import	导入本地包…	src/view.rs:9604	runtime_engine_card	触发后观察 import_sherpa_runtime_local	待执行	
-设置	asr-download-cancel	正在取消 / 取消下载	src/view.rs:9871	asr_model_card	触发后观察 可见状态、选值或目标页	待执行	
+设置	sherpa-runtime-import	导入本地包…	src/view.rs:9604	runtime_engine_card	触发后观察 import_sherpa_runtime_local	GPUI 程序内	点击本地包入口，测试选择器取消后没有启动安装。真实包导入待验。
+设置	asr-download-cancel	正在取消 / 取消下载	src/view.rs:9871	asr_model_card	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型设置页所选下载的取消按钮实际改变独立 ASR 下载令牌。
 设置	asr-enabling	启用中…	src/view.rs:9902	asr_model_card	触发后观察 可见状态、选值或目标页	待执行	
 设置	asr-unload	停用	src/view.rs:9921	asr_model_card	触发后观察 unload_asr_model	GPUI 程序内	点停用结束匿名子进程并清除启动恢复设置。
 设置	asr-enable-default	启用模型	src/view.rs:9936	asr_model_card	触发后观察 load_asr_model	待执行	
@@ -127,9 +127,9 @@ audio_tools	retry-index	重试失败文件 / 重新扫描文件	src/view/audio_t
 audio_tools	toggle-index-failures	收起失败详情 / 查看失败详情	src/view/audio_tools.rs:642	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	disable-index	关闭索引	src/view/audio_tools.rs:658	audio_tools_page	触发后观察 disable_audio_index	GPUI 程序内	关闭索引后已载索引项归零，查询结束，启用状态清除。
 audio_tools	enable-index	启用音频索引	src/view/audio_tools.rs:679	audio_tools_page	触发后观察 enable_audio_index	候选 GUI	原生确认、进度、切页继续，1,803 个已索引，0 项失败 程序内补取消路径，取消确认后仍关闭，确认后建立三首匿名索引。
-audio_tools	reveal-hit-{rank}	在访达中显示	src/view/audio_tools.rs:809	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+audio_tools	reveal-hit-{rank}	在访达中显示	src/view/audio_tools.rs:809	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名检索首项的显示请求指向同一结果音频，测试平台未启动 Finder。
 audio_tools	audition-hit-{rank}	试听	src/view/audio_tools.rs:816	audio_tools_page	触发后观察 play_key	GPUI 程序内	选择匿名 Beta 作为输入，工作流排除同一源文件；点首项实际试听，开始播放该项曲目。
-audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+audio_tools	cancel-audio-query	取消搜索	src/view/audio_tools.rs:850	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际取消控件设置隔离任务令牌，保持查询不在执行状态。
 audio_tools	cancel-audio-embedding	取消生成声纹	src/view/audio_tools.rs:876	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
 audio_tools	build-audio-embedding	生成声纹	src/view/audio_tools.rs:891	audio_tools_page	触发后观察 start_embedding_backfill	待执行	
 audio_tools	audio-embedding-install-runtime	安装通用推理库	src/view/audio_tools.rs:909	audio_tools_page	触发后观察 start_sherpa_runtime_install	待执行	
@@ -140,7 +140,7 @@ audio_tools	record-query-audio	录一段声音	src/view/audio_tools.rs:983	audio
 audio_tools	query-options	收起搜索选项 / 搜索选项	src/view/audio_tools.rs:992	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名索引建好后通过实际按钮展开并收起搜索设置。
 audio_tools	query-less	减少条数	src/view/audio_tools.rs:1014	audio_tools_page	触发后观察 set_query_limit	GPUI 程序内	点击后结果上限减少 1。
 audio_tools	query-more	增加条数	src/view/audio_tools.rs:1022	audio_tools_page	触发后观察 set_query_limit	GPUI 程序内	点击后结果上限增加 1，恢复至初始值。
-audio_tools	reveal-duplicate-{i}-{j}	在访达中显示	src/view/audio_tools.rs:1149	audio_tools_page	触发后观察 可见状态、选值或目标页	待执行	
+audio_tools	reveal-duplicate-{i}-{j}	在访达中显示	src/view/audio_tools.rs:1149	audio_tools_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	匿名重复组首项的路径请求指向该临时曲库中的现存文件。Finder 未启动。
 audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/audio_tools.rs:1155	audio_tools_page	触发后观察 select_audio_copy	候选 GUI	真实选择与取消，跨页及跨组保留，最后一个文件无法选中且立即显示保护提示
 audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	旧版展开操作超时并采样。新签名候选两次打开 1,801 项，显示第 1 / 121 页，并可收起
 audio_tools	trash-duplicates	移入回收站	src/view/audio_tools.rs:1216	audio_tools_page	触发后观察 trash_selected_duplicates	候选 GUI 部分	真实确认显示跨组选中的 2 项；取消后保留全部 18 个样本，未执行实际移动
@@ -156,9 +156,9 @@ playlist_tools	next-playlist-page	下一页	src/view/playlist_tools.rs:539	playl
 playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:567	playlist_page	触发后观察 save_playlist_text	自动化部分	exports_partial_sources_in_order_and_preserves_repeated_tracks 覆盖真实格式化结果；原生保存控件待 GUI 用预置结果在测试保存面板先取消，再选临时路径保存，文本与复制动作完全相同。原生保存面板未触发。
 playlist_tools	copy-playlists	复制曲目清单	src/view/playlist_tools.rs:575	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	已格式化的匿名 83 条曲目文本写入测试剪贴板，核对首尾内容。
 speech_tools	candidate.key()	&label	src/view/speech_tools.rs:893	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从 ZipVoice 模型卡选择 FP32 版本，所选模型更新。没有下载或启动模型。
-speech_tools	speech-models-cancel-sherpa	取消安装	src/view/speech_tools.rs:993	speech_models_panel	触发后观察 cancel_sherpa_runtime_install	待执行	
+speech_tools	speech-models-cancel-sherpa	取消安装	src/view/speech_tools.rs:993	speech_models_panel	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	本地模型卡取消按钮改变隔离运行库的安装令牌。
 speech_tools	speech-models-install-sherpa	一键安装推理库	src/view/speech_tools.rs:1001	speech_models_panel	触发后观察 start_sherpa_runtime_install	待执行	
-speech_tools	speech-models-open-settings	打开模型设置	src/view/speech_tools.rs:1009	speech_models_panel	触发后观察 open_settings_page	待执行	
+speech_tools	speech-models-open-settings	打开模型设置	src/view/speech_tools.rs:1009	speech_models_panel	触发后观察 open_settings_page	GPUI 程序内	由本地模型管理卡实际按钮打开语音模型设置。
 speech_tools	install-tts-from-models	补齐模型 / 下载模型	src/view/speech_tools.rs:1030	speech_models_panel	触发后观察 install_speech_model	待执行	
 speech_tools	prepare-tts-from-models	修复运行环境 / 准备运行环境	src/view/speech_tools.rs:1042	speech_models_panel	触发后观察 prepare_speech_runtime	待执行	
 speech_tools	release-tts-model	释放模型	src/view/speech_tools.rs:1050	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
@@ -177,13 +177,13 @@ speech_tools	tts-script-format		src/view/speech_tools.rs:1311	speech_script_pane
 speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:1334	speech_script_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过 GPUI 滚轮滚到控件，点击后可见分段数量增加。
 speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	GPUI 程序内	用隔离音色目录从第二步打开音色面板，点选后面板收起。
 speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
-speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	待执行	
+speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	GPUI 程序内	本地引擎缺失条件下由第二步卡片实点到模型设置。
 speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	待执行	
 speech_tools	save-tts-wav	保存 WAV…	src/view/speech_tools.rs:1670	speech_delivery_bar	触发后观察 save_speech	候选 GUI	同「试听、停止试听与保存」的原生保存按钮。24 kHz／5.897 秒 PCM WAV 已留档且与后续导入的文件 SHA-256 相同。
 speech_tools	toggle-tts-preview	停止试听 / 试听	src/view/speech_tools.rs:1677	speech_delivery_bar	触发后观察 preview_speech	候选 GUI	同「试听、停止试听与保存」，真实点击后按钮切换为停止试听。
 speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	speech_delivery_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	已导入参考音频和内置测试音色各有一次试听，点实际停止按钮均移除预览实例。
-speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	待执行	
-speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	待执行	
+speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	交付区取消按钮也能操作新的隔离运行库安装令牌。
+speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	GPUI 程序内	引擎缺失条件下实点交付区入口，正确到达模型设置。
 speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	候选 GUI	实际取消显示「语音任务已取消」；可立即重新合成
 speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	待执行	
 speech_tools	voice-cat-{}	candidate.label()	src/view/speech_tools.rs:1809	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击英语类别，程序内筛选状态更新且候选数重置。
