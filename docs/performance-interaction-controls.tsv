@@ -161,7 +161,7 @@ speech_tools	speech-models-install-sherpa	一键安装推理库	src/view/speech_
 speech_tools	speech-models-open-settings	打开模型设置	src/view/speech_tools.rs:1009	speech_models_panel	触发后观察 open_settings_page	GPUI 程序内	由本地模型管理卡实际按钮打开语音模型设置。
 speech_tools	install-tts-from-models	补齐模型 / 下载模型	src/view/speech_tools.rs:1030	speech_models_panel	触发后观察 install_speech_model	待执行	
 speech_tools	prepare-tts-from-models	修复运行环境 / 准备运行环境	src/view/speech_tools.rs:1042	speech_models_panel	触发后观察 prepare_speech_runtime	待执行	
-speech_tools	release-tts-model	释放模型	src/view/speech_tools.rs:1050	speech_models_panel	触发后观察 可见状态、选值或目标页	待执行	
+speech_tools	release-tts-model	释放模型	src/view/speech_tools.rs:1050	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际点击释放后匿名会话引用移除，已有结果 WAV 仍完好。真实本地模型卸载另验。
 speech_tools	check-tts-files	重新检查	src/view/speech_tools.rs:1061	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	实际检查控件可重新扫描临时不完整模型目录，保留匿名标记。
 speech_tools	open-tts-directory	模型目录	src/view/speech_tools.rs:1070	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	模型目录按钮创建隔离的 tts 子目录并向测试平台发出显示路径请求。
 speech_tools	toggle-tts-source	下载源	src/view/speech_tools.rs:1085	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	通过模型面板实际入口打开下载源编辑。
@@ -178,14 +178,14 @@ speech_tools	speech-preview-more	显示更多分段	src/view/speech_tools.rs:133
 speech_tools	toggle-tts-voice	收起音色 / 选择音色	src/view/speech_tools.rs:1386	speech_page	触发后观察 refresh_edge_voices	GPUI 程序内	用隔离音色目录从第二步打开音色面板，点选后面板收起。
 speech_tools	toggle-tts-models	切换模型／收起模型	src/view/speech_tools.rs:1442	speech_page	触发后观察 可见状态、选值或目标页	候选 GUI	Tab＋回车展开和收起，选中对应模型
 speech_tools	speech-card-open-settings	打开模型设置	src/view/speech_tools.rs:1465	speech_page	触发后观察 open_settings_page	GPUI 程序内	本地引擎缺失条件下由第二步卡片实点到模型设置。
-speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	待执行	
+speech_tools	regenerate-tts-wav	重新生成	src/view/speech_tools.rs:1663	speech_delivery_bar	触发后观察 synthesize_speech	GPUI 程序内	离线子进程使用真实应用请求／回复协议。首次生成后点击重新生成，返回另一份路径的匿名 WAV，字节与合成夹具一致。真实模型再次合成待验。
 speech_tools	save-tts-wav	保存 WAV…	src/view/speech_tools.rs:1670	speech_delivery_bar	触发后观察 save_speech	候选 GUI	同「试听、停止试听与保存」的原生保存按钮。24 kHz／5.897 秒 PCM WAV 已留档且与后续导入的文件 SHA-256 相同。
 speech_tools	toggle-tts-preview	停止试听 / 试听	src/view/speech_tools.rs:1677	speech_delivery_bar	触发后观察 preview_speech	候选 GUI	同「试听、停止试听与保存」，真实点击后按钮切换为停止试听。
 speech_tools	stop-speech-preview	停止试听	src/view/speech_tools.rs:1721	speech_delivery_bar	触发后观察 可见状态、选值或目标页	GPUI 程序内	已导入参考音频和内置测试音色各有一次试听，点实际停止按钮均移除预览实例。
 speech_tools	cancel-sherpa-from-speech	取消安装	src/view/speech_tools.rs:1732	speech_delivery_bar	触发后观察 cancel_sherpa_runtime_install	GPUI 程序内	交付区取消按钮也能操作新的隔离运行库安装令牌。
 speech_tools	speech-delivery-open-settings	模型设置	src/view/speech_tools.rs:1740	speech_delivery_bar	触发后观察 open_settings_page	GPUI 程序内	引擎缺失条件下实点交付区入口，正确到达模型设置。
 speech_tools	cancel-tts-job	取消任务	src/view/speech_tools.rs:1750	speech_delivery_bar	触发后观察 可见状态、选值或目标页	候选 GUI	实际取消显示「语音任务已取消」；可立即重新合成
-speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	GPUI 程序内	在匿名脚本已就绪而本地参考音频缺失的测试状态，实际点交付主按钮，回到并展开第二步音色设置。实际合成已有另一行原生证据。
+speech_tools	speech-primary-action	label	src/view/speech_tools.rs:1763	speech_delivery_bar	触发后观察 install_speech_model / start_sherpa_runtime_install / prepare_speech_runtime / synthesize_speech	GPUI 程序内	在匿名脚本已就绪而本地参考音频缺失的测试状态，实际点交付主按钮，回到并展开第二步音色设置。实际合成已有另一行原生证据。 另用离线子进程协议从主按钮完成首次匿名生成。
 speech_tools	voice-cat-{}	candidate.label()	src/view/speech_tools.rs:1809	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击英语类别，程序内筛选状态更新且候选数重置。
 speech_tools	edge-voice-{}	label	src/view/speech_tools.rs:1828	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从隔离目录选择 en-US-AriaNeural，选中值更新并收起面板。
 speech_tools	more-edge-voices	显示更多音色	src/view/speech_tools.rs:1879	speech_voice_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	点击后可渲染音色数量上限从 18 扩至 36。
