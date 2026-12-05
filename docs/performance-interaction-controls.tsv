@@ -70,7 +70,7 @@
 设置	appearance		src/view.rs:10653	general_settings	触发后观察 可见状态、选值或目标页	候选 GUI 部分	实际切到深色和浅色，截图检查两套；跟随系统分支未执行
 设置	closing		src/view.rs:10668	general_settings	触发后观察 set_close_action	GPUI 程序内	滚动到窗口关闭设置，点退出应用后核对偏好，再点每次询问并恢复。隐藏到菜单栏另验。
 设置	settings-open-folders	管理文件夹…	src/view.rs:10688	general_settings	触发后观察 open_folders_modal	GPUI 程序内	由设置打开同一文件夹管理弹层并关闭。
-设置	choose-font	font_button	src/view.rs:10709	general_settings	触发后观察 可见状态、选值或目标页	待执行	
+设置	choose-font	font_button	src/view.rs:10709	general_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	模拟 1020×680 窗口，点击打开字体选择器，输入 Helvetica 可获得字段焦点与筛选。
 设置	autostart		src/view.rs:10741	general_settings	触发后观察 可见状态、选值或目标页	待执行	
 设置	tray		src/view.rs:10767	general_settings	触发后观察 set_tray_settings	候选 GUI	真实签名 App 连续开关五次，最后一个开关处于开启，隔离偏好以 JSON 核对
 设置	reveal-config	应用配置	src/view.rs:10793	general_settings	触发后观察 可见状态、选值或目标页	GPUI 程序内	滚动至常规设置底部，再点应用配置，测试平台收到当前临时配置文件路径。
@@ -145,16 +145,16 @@ audio_tools	select-duplicate-{i}-{j}	取消选中 / 选中此副本	src/view/aud
 audio_tools	show-duplicates	收起 / 查看重复组	src/view/audio_tools.rs:1201	audio_tools_page	触发后观察 可见状态、选值或目标页	候选 GUI	旧版展开操作超时并采样。新签名候选两次打开 1,801 项，显示第 1 / 121 页，并可收起
 audio_tools	trash-duplicates	移入回收站	src/view/audio_tools.rs:1216	audio_tools_page	触发后观察 trash_selected_duplicates	候选 GUI 部分	真实确认显示跨组选中的 2 项；取消后保留全部 18 个样本，未执行实际移动
 playlist_tools	remove-playlist-link-{index}	移除	src/view/playlist_tools.rs:219	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	点移除首项，保留第二项，再经清空按钮归零。
-playlist_tools	stop-playlists	停止读取	src/view/playlist_tools.rs:261	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
+playlist_tools	stop-playlists	停止读取	src/view/playlist_tools.rs:261	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	使用隔离待处理任务令牌验证停止按钮置取消状态。真实服务中断待验。
 playlist_tools	add-playlist-url	加入列表	src/view/playlist_tools.rs:281	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	匿名 example.invalid 链接进入列表，显示 1/20
 playlist_tools	paste-playlist-urls	从剪贴板添加	src/view/playlist_tools.rs:302	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	复制匿名无效域名链接及重复链接，点击从剪贴板添加并去重。无联网。
 playlist_tools	clear-playlist-urls	清空列表	src/view/playlist_tools.rs:316	playlist_page	触发后观察 可见状态、选值或目标页	候选 GUI	错误场景验证后实际清空输入列表
 playlist_tools	read-playlists	读取歌单	src/view/playlist_tools.rs:328	playlist_page	触发后观察 start_playlist_migration	候选 GUI 部分	匿名无效 URL 显示读取失败且可清空；有效歌单未运行
-playlist_tools	preview-playlist-{index}	收起 / 预览	src/view/playlist_tools.rs:439	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	prior-playlist-page	上一页	src/view/playlist_tools.rs:523	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	next-playlist-page	下一页	src/view/playlist_tools.rs:539	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
-playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:567	playlist_page	触发后观察 save_playlist_text	自动化部分	exports_partial_sources_in_order_and_preserves_repeated_tracks 覆盖真实格式化结果；原生保存控件待 GUI
-playlist_tools	copy-playlists	复制曲目清单	src/view/playlist_tools.rs:575	playlist_page	触发后观察 可见状态、选值或目标页	待执行	
+playlist_tools	preview-playlist-{index}	收起 / 预览	src/view/playlist_tools.rs:439	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	预置 83 首匿名结果，通过实际按钮打开及收起列表。
+playlist_tools	prior-playlist-page	上一页	src/view/playlist_tools.rs:523	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	从第三页点击上一页回到第二页。
+playlist_tools	next-playlist-page	下一页	src/view/playlist_tools.rs:539	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	滚动后由首到尾逐页点选，尾页移除下一页按钮。
+playlist_tools	save-playlists	保存曲目清单…	src/view/playlist_tools.rs:567	playlist_page	触发后观察 save_playlist_text	自动化部分	exports_partial_sources_in_order_and_preserves_repeated_tracks 覆盖真实格式化结果；原生保存控件待 GUI 用预置结果在测试保存面板先取消，再选临时路径保存，文本与复制动作完全相同。原生保存面板未触发。
+playlist_tools	copy-playlists	复制曲目清单	src/view/playlist_tools.rs:575	playlist_page	触发后观察 可见状态、选值或目标页	GPUI 程序内	已格式化的匿名 83 条曲目文本写入测试剪贴板，核对首尾内容。
 speech_tools	candidate.key()	&label	src/view/speech_tools.rs:893	speech_models_panel	触发后观察 可见状态、选值或目标页	GPUI 程序内	从 ZipVoice 模型卡选择 FP32 版本，所选模型更新。没有下载或启动模型。
 speech_tools	speech-models-cancel-sherpa	取消安装	src/view/speech_tools.rs:993	speech_models_panel	触发后观察 cancel_sherpa_runtime_install	待执行	
 speech_tools	speech-models-install-sherpa	一键安装推理库	src/view/speech_tools.rs:1001	speech_models_panel	触发后观察 start_sherpa_runtime_install	待执行	
@@ -228,7 +228,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 字幕	subtitle-interleaving	生成时切页、取消、完成与回到歌词	src/view.rs	subtitle_page	保留逐曲任务进度，支持取消，完成后可回到歌词	候选 GUI 部分	旧签名候选 GUI 已确认往返保留字幕及歌词。新版签名程序内用匿名识别替身验证重做时切页、取消活跃子进程、原 SRT 字节和时间戳保留、重新启用及再次生成。点击新版按钮与真实模型下的取消仍待验。
 文生语音	audition-export	试听、停止试听与保存	src/view/speech_tools.rs	speech_delivery_bar	试听状态可切换且保存为有效 WAV	候选 GUI	试听按钮显示停止试听；原生面板保存隔离 WAV，ffprobe 核对 PCM 24 kHz／5.897 秒
 文生语音	failure-cancel	失败与取消	src/view/speech_tools.rs	speech_delivery_bar	状态可读、取消恢复、可重新提交	候选 GUI	实际格式错误、取消提示、重新合成，切到字幕再返回得到 13.1 秒 WAV
-外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	待执行	尝试拖动窗口右下角，截图实际仍为 1240×820 pt。不能计作较小窗口
+外观	window-small	窗口调整、滚动与截断	src/view.rs	render	缩小窗口时状态和关键按钮仍可达	GPUI 程序内	GPUI 测试窗口精确缩至 1020×680，能打开字体、滚动到壁纸填充选项并关闭设置。原生拖动和外观仍待验。
 外观	contrast-scheme	浅色和深色、键盘焦点	src/view.rs	render	可辨焦点、文字与按钮两种主题均可见	候选 GUI 部分	深浅主题下实测文生语音和设置，焦点、标题与主操作可辨；其余页面和量化对比度待执行
 系统	tray-single-instance	菜单栏图标实例和开关	src/view.rs	ensure_tray	测试副本反复开关后当前实例图标数量正确	候选 GUI＋AppKit	核验过身份的签名候选由真实设置开关触发三轮 0→1→0，三个新实例的 isVisible 均为 true。同配置第二次启动退出已单独验证；系统右键菜单命令另验。 独立签名诊断包使用自己的 AppKit 菜单项验证隐藏后显示窗口，随后由退出项使进程正常退出。真实系统右键与点选菜单待验。
 系统	hud-controls	悬浮歌词/HUD 控件	src/desktop_lyrics.rs	render	主播放器换曲同步歌词；HUD 的样式、锁定／解锁和关闭分别可操作	候选 GUI 部分	签名候选已验证字幕和逐字高亮、锁定后显示解锁、播放设置解锁、样式窗口的字体／字号／颜色／提前量／不透明度／宽高／重置，以及设置关闭同时收起两窗。浮窗热区原地点按与原生样式窗口单独关闭仍待验证 GPUI 内存平台驱动热区命中状态，验证锁定时解锁、解锁后样式和关闭的真实控件回调；macOS 鼠标穿透待验。 另用 GPUI 测试窗口验证实际样式按钮、独立关闭事件及 HUD 关闭。单独关闭样式保留 HUD；关闭 HUD 清除启用偏好。ASR 使用匿名空结果子进程，真实 macOS 点击和穿透仍待验。
@@ -246,7 +246,7 @@ speech_tools	play-tts-reference	试听参考音频	src/view/speech_tools.rs:2092
 底栏	transport-seek	播放位置拖动	src/view.rs:8060	player_bar	拖动后实际播放位置改变	候选 GUI 部分	点时间轨后 Beta 位置跳到 0:03；拖动未验证 GPUI 拖动从四分之一至约三分之二，验证实际音频位置更新且松手结束拖动。
 底栏	transport-volume	音量拖动、静音	src/view.rs:8400	player_bar	图标和音量同步且持久	基线 GUI 部分	实际点静音；拖动和持久待测 GPUI 拖动音量并验证最终比例，读取已刷新的临时偏好文件，数值一致；原生拖动待验。
 设置	asr-advanced	模型高级设置	src/view.rs:10292	models_settings	展开和收起高级入口	GPUI 程序内	模型页较高测试视口内展开和收起实际高级入口。
-设置	font-picker-selection	选择字体	src/view.rs:10924	font_picker	选择后显示预览且持久	待执行	
+设置	font-picker-selection	选择字体	src/view.rs:10924	font_picker	选择后显示预览且持久	GPUI 程序内	选择隔离列表中的 Helvetica，设置偏好更新且焦点回设置；可重新选择系统默认。
 设置	wallpaper-preset	壁纸预设选择	src/view.rs:14399	wallpaper_settings	点击后预览和选中态一致	GPUI 程序内	在测试设置页选择渐变蓝，读取偏好确认选中的名称。
 节目单	schedule-expand	展开节目及安排	src/view.rs:15030	schedule_page	折叠和展开指定节目	候选 GUI	展开已停用的匿名节目，核对曲目和时段
 系统	accessible-custom-controls	原生可访问性及键盘焦点	src/view/controls.rs	keyboard_control	方向/Tab/Return 焦点可感知，原生辅助技术可访问	候选 GUI 部分	实际验证 ⌘F、⌘逗号及 Tab／回车进入各设置和字幕页。AX 树仍仅暴露原生窗口和菜单

@@ -174,3 +174,6 @@
 
 - `99a77bf` 已保存文生语音入口。批量导出另复现后台报告出现时没有获得键盘焦点，红灯日志 `target/ux-perf/interaction-library_category_batch_and_empty-before-autofocus.log`。修复后沿真实导出按钮写出双份文件，报告自行得到焦点，回车关闭。批量移动报告和回收站取消／确认回归通过，原始绿灯在 `target/ux-perf/interaction-library_category_batch_and_empty.log`。
 - 离线全目标检查、305 项项目测试（6 项原有忽略）、格式及 OpenSpec 严格校验均通过。当前签名候选 `target/ux-perf/TFY-BGM-UX-Perf-Report-Focus.app`，可执行文件 SHA-256 `a59497b23f78ca60a6312fb0b81d229932b1c3aca4afea2c1810b64f9f22afb3`，从真正入口启动读入两首匿名曲目。原生报告键盘回归仍待验，无新增原生审批。
+
+- `aedec5d` 已保存异步报告聚焦修复。本批又通过 83 首预置歌单的预览、分页、复制、取消／保存、停止令牌，及 1020×680 测试窗口的字体筛选、选中、焦点返回、还原默认、滚动及壁纸选择。新增 8 行；真实歌单服务、原生文件窗和窗口拖动未验。日志 `target/ux-perf/interaction-{playlist_result_actions,font_picker_and_minimum_window}.log`。
+- 当前为 62 完整 GUI、13 部分 GUI、121 其他证据、2 受阻、62 待执行。模型维护及输出控件正在复测，接着核对剩余依赖和更新交接包。
