@@ -1,6 +1,6 @@
 # TFY BGM GPUI 性能与交互阶段验收
 
-本轮从 `sync/bgm-tauri2@20c0eb27205dbe7493197f5d234577d9101bcc4c` 建立本地分支 `improve/gpui-performance-interaction`。当前完整签名调试包来自 `565a357`。独立工作树为 `/Users/acerola/Dev/Rust/tfy-bgm-gpui-ux-perf`。包位于 [TFY-BGM-UX-Perf-Serial.app](../target/ux-perf/TFY-BGM-UX-Perf-Serial.app)。
+本轮从 `sync/bgm-tauri2@20c0eb27205dbe7493197f5d234577d9101bcc4c` 建立本地分支 `improve/gpui-performance-interaction`。当前完整签名调试包来自 `339ebf1`。独立工作树为 `/Users/acerola/Dev/Rust/tfy-bgm-gpui-ux-perf`。包位于 [TFY-BGM-UX-Perf-Cancel.app](../target/ux-perf/TFY-BGM-UX-Perf-Cancel.app)。
 
 ## 同机对照
 
@@ -50,7 +50,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
   --compare-app target/ux-perf/TFY-BGM-UX-Perf-Duplicates.app --runs 5 --sample
 ```
 
-最新格式和全目标检查通过，离线工作区测试 302 通过、6 个原有忽略、0 失败，macOS 调试构建和 ad-hoc 签名验证通过。两个原始工作树均干净。所有提交留在本地优化分支，已安装应用保留原样。
+最新格式和全目标检查通过，离线工作区测试 305 通过、6 个原有忽略、0 失败，macOS 调试构建和 ad-hoc 签名验证通过。两个原始工作树均干净。所有提交留在本地优化分支，已安装应用保留原样。
 
 ## HUD、菜单栏与切页接续
 
@@ -102,3 +102,5 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/workspace-perf-probe.py \
 ## 文件权限回查
 
 原生文件面板保存的匿名语音和随后经原生导入口播面板复制的 WAV 字节一致，经 ffprobe 复核为 PCM、24 kHz、5.897 秒。音频检索也已从真实文件入口选择该匿名 WAV，返回同一录音 100%。现有日志未发现这几个用例的文件权限拒绝。已记录的 30 秒超时发生在展开大重复组，线程采样指向界面构造。曲库导入、曲目音频导出和字幕文件面板取消的原生用例仍缺结果，测试使用默认模型配置时，App 的模型根目录会落在 `Downloads/bgm-models`，这是能触发下载目录提示的一条代码路径。当前没有记录能确认提示由哪个动作发出。旧测试的输入和输出音频均在优化工作树。补测改为显式指定临时模型目录，文件读写也继续使用工作树匿名输入和临时输出。
+
+五项文件专项离线复跑通过，分别为五种格式的曲库导入、字幕媒体导入、FFmpeg 响度导出、字幕接口导出和五种参考音频导入。均使用程序内生成的匿名输入和临时输出。完整日志在 `target/ux-perf/fileio-regression.log`。
