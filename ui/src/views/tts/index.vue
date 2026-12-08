@@ -337,11 +337,17 @@ async function generate(): Promise<void> {
     if (disposed || job.cancelled) return;
     const result = await invoke<{ name: string; path: string; sampleRate: number; duration: number }>(COMMANDS.generateTts, { request, jobId: job.id });
     if (disposed || job.cancelled) return;
+    // WebKitGTK 的 <audio> 无法加载 asset 协议地址，与曲库一致改为 fetch 后走 blob 播放。
+    const response = await fetch(assetUrl(result.path));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const audio = await response.blob();
+    if (disposed || job.cancelled) return;
     outputName.value = result.name;
     outputRate.value = result.sampleRate;
     outputDuration.value = result.duration;
     outputFamily.value = selectedFamily;
-    outputUrl.value = assetUrl(result.path);
+    if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
+    outputUrl.value = URL.createObjectURL(audio);
     toast(selectedFamily === 'EdgeTTS'
       ? '在线朗读已合成，并完成响度归一化'
       : '语音已优化响度，并保留模型原生采样率', 'success');
@@ -402,6 +408,7 @@ onBeforeUnmount(() => {
   recording.stop();
   endCapture();
   outputPlayer.value?.pause();
+  if (outputUrl.value) URL.revokeObjectURL(outputUrl.value);
   resetReference();
 });
 </script>
