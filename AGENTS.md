@@ -21,10 +21,14 @@ src/view.rs        Workspace 的 Render：面板、菜单、悬浮播放器、�
 src/library.rs     Library、筛选、曲库根目录解析、节目单/循环点持久化、导出设置
 src/text_input.rs  自绘 TextField，IME/选区/剪贴板，EntityInputHandler
 src/audio.rs       rodio 输出设备；整曲 PCM 解码，采样级 A/B 循环、倍速与音量
+src/audio_index.rs 本地指纹索引、以声搜声（指纹 + CLAP 声纹 + 旋律对齐）与查重
+src/sound_embedding.rs 内置 CLAP 声纹模型与 ONNX Runtime 动态加载、窗口声纹推理
 src/watch.rs       notify 文件监听曲库目录，防抖后触发增量扫描
 src/icons.rs       内嵌 Lucide SVG 路径与着色
-src/assets.rs      GPUI AssetSource，提供 icons/*.svg 与内置壁纸 bg/2.jpg
+src/assets.rs      GPUI AssetSource，提供 icons/*.svg 与内置壁纸
 core/              从主线同步的 bgm-core：扫描/导入/配置/偏好/节目单/循环/响度导出
+models/sound-embedding/ 内置 CLAP 量化模型与许可证声明（随包分发）
+assets/ort/        macOS arm64 的 ONNX Runtime 与许可证（随包分发）
 Cargo.toml         根包；bgm-core 以 path 依赖指向 core/
 README.md          面向用户的说明，必须写清 GPUI 分支定位
 ```
@@ -52,7 +56,7 @@ README.md          面向用户的说明，必须写清 GPUI 分支定位
 
 ## 构建与验证
 
-macOS 客户端的最低系统版本为 26.0。需要 Rust 1.91+（edition 2024）。提交前应执行：
+macOS 客户端的最低系统版本为 26.0。需要 Rust 1.92+（edition 2024）。提交前应执行：
 
 ```bash
 cargo check --workspace --all-targets

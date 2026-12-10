@@ -35,7 +35,7 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 
 ## 跨功能契约
 
-- 配置使用 `prefs.json` v4、`config.json`、`categories.json`、`schedule.json` v2、`loops.json` v1。互换验收覆盖字段、默认值、非法输入和旧数据迁移。GPUI 专属外观偏好单独存放。
+- 配置使用 `prefs.json` v5、`config.json`、`categories.json`、`schedule.json` v2、`loops.json` v1。互换验收覆盖字段、默认值、非法输入和旧数据迁移。GPUI 专属外观偏好单独存放。
 - 派生数据包括 `subtitles/`、`separations/` 与曲库的 `.tfy-trash/`。稳定键关联收藏、循环点、节目单、队列、字幕记录与分离目录。改名、移动、软删除、同名替换分别验收。
 - 按附录 A 核对 **58 个命令**的参数、结果和错误语义，按附录 B 核对 **10 个后端事件和 2 个歌词窗口内部事件**。GPUI 可由原生动作、通道或回调承载。
 - 按附录 C 核对 **16 个路由声明、17 个方法与路径组合、14 个通用 action**。验收包含 token、CORS、SSE、请求超时、冲突和状态快照。
@@ -53,7 +53,19 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 - [多音乐文件夹与界面交互升级归档](changes/archive/2026-11-28-upgrade-library-folders-and-ux/tasks.md)
 
 
-## 上游最新同步（`origin/bgm-tauri2@0f2cc01`）
+## 上游最新同步（`origin/bgm-tauri2@87599da`）
+
+已完成基于主线 `bgm-tauri2@87599da`（区间 `0f2cc01..87599da` 共 23 个提交）的业务与共享核心同步：`core/` 已整目录同步该提交（非测试代码逐字节一致，`#[cfg(test)]` 下保留 3 处 macOS 守卫：chromaprint 缺失、APFS 大小写不敏感、缺少 `bgm/` 测试音频），新增 `audio_embedding` / `chroma` / `dsp` 模块与 prefs 字段 `subtitle_separation_enabled`（共享偏好字段数 37 → 38）。Kokoro 语音引擎按主线彻底移除。
+
+| 功能 | OpenSpec | 当前进度 |
+| --- | --- | --- |
+| F21 文生语音（Edge 在线朗读） | [变更任务](changes/2026-12-10-align-edge-tts/tasks.md) | 已移除 Kokoro 模型、103 说话人目录与下载源，接入 Edge 在线朗读（WebSocket、在线音色列表与 12 小时缓存、18 条离线兜底、24 kHz MP3 纯 Rust 解码）与参考音频文件导入；联网实测音色列表、引擎合成与完整会话路径输出归一化 WAV。原生窗口验收待补。 |
+| F17 字幕分离开关与口播导入 | [变更任务](changes/2026-12-10-align-subtitle-separation/tasks.md) | 已接入 `subtitle_separation_enabled` 开关、跳过分离的直接识别链路（清理既有分离交付物、记录不含分离字段）、口播音频/视频导入（视频提取首条音轨）与本机接口 `separate` 参数。真实 ASR 模型与导入对话框全流程待验收。 |
+| F19 跨版本声纹与旋律对齐 | [变更任务](changes/2026-12-10-align-sound-embedding/tasks.md) | 已接入内置 CLAP HTSAT 量化模型（34 MB，SHA-256 与主线一致）、macOS arm64 ONNX Runtime 1.31.1（`ort` load-dynamic，MSRV 1.92）、索引声纹与旋律字段、两路检索融合与告警；真实模型推理与按旋律对齐的相似排序已实测。真实曲库耗时、取消与缺资源降级待验收。 |
+
+本轮未同步：主线 CosyVoice3 的托管 Python 发现与就绪判定（其修复针对主线自身的 `uv venv --force` 与路径拼接实现）、曲库根解析语义（主线已改为用户数据目录优先，GPUI 保留多文件夹模型）、浏览器 `getUserMedia` 的录音处理开关与 AppSelect 内嵌搜索面板（前端专属）。
+
+## 上一轮同步（`origin/bgm-tauri2@0f2cc01`）
 
 已完成基于主线 `bgm-tauri2@0f2cc01` 的业务与共享核心全量同步：`core/` 已原样同步该提交（仅在 `#[cfg(test)]` 下保留 2 处 macOS 测试兼容守卫，非测试代码逐字节一致），同步 `prefs.json` v5（`ttsDownloadUrls`）、`bgm_core::ops::trash_indexed_files`、`bgm_core::loudness::normalize_wav`、`bgm_core::process`，并完整接入内置 11 个参考音色（`models/voices/` + `prompts.json`）及新版内置壁纸（`assets/bg/` 动态发现、移除旧版 `1.mp4`/`2.jpg`）、曲目菜单「在 Finder 中显示」、应用单实例锁与唤起聚焦。
 
@@ -61,4 +73,4 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 | --- | --- | --- |
 | F19 音频索引、以声搜声与查重 | [归档任务](changes/archive/2026-11-28-align-audio-index/tasks.md) | 已对齐主线行为与纯 Rust FFT/subband 指纹引擎，完成真实多格式建索引、7.99s 片段命中（91%）、3 曲相似聚组（100%）与 `.tfy-trash/` 按文件软删除实测（保留收藏与循环点）。 |
 | F20 公开歌单迁移 | [归档任务](changes/archive/2026-11-28-align-playlist-migration/tasks.md) | 已对齐网易云、QQ 音乐（适配 `i.y.qq.com/qzone-music`）、汽水音乐抓取、SSRF/Redirect 防护与 Fake-IP TUN 下 DoH 公网解析回退，完成三平台真实公开歌单抓取实测。 |
-| F21 文生语音 | [归档任务](changes/archive/2026-11-28-align-text-to-speech/tasks.md) | 已对齐 5 种官方模型规格与校验、`prefs.ttsDownloadUrls` 持久化和下载源验证、Kokoro v1.1（103 说话人）、ZipVoice 共享词典/声码器、CosyVoice3 Python 3.11 CPU 运行时、11 个内置参考音色及缺逐字稿拦截（`0f2cc01`）；已完成 Kokoro INT8、ZipVoice INT8 与 CosyVoice3 ONNX 真实下载与 CPU 合成实测。已修复长脚本导出误触发参考音频的 15 秒限制，并用 Kokoro INT8 验证约 72 秒 WAV 输出。当前结果就绪后，底部主按钮切换为试听。 |
+| F21 文生语音（当时含 Kokoro） | [归档任务](changes/archive/2026-11-28-align-text-to-speech/tasks.md) | 已对齐 5 种官方模型规格与校验、`prefs.ttsDownloadUrls` 持久化和下载源验证、Kokoro v1.1（103 说话人）、ZipVoice 共享词典/声码器、CosyVoice3 Python 3.11 CPU 运行时、11 个内置参考音色及缺逐字稿拦截（`0f2cc01`）；已完成 Kokoro INT8、ZipVoice INT8 与 CosyVoice3 ONNX 真实下载与 CPU 合成实测。已修复长脚本导出误触发参考音频的 15 秒限制，并用 Kokoro INT8 验证约 72 秒 WAV 输出。当前结果就绪后，底部主按钮切换为试听。Kokoro 已在 `87599da` 一轮按主线移除。 |
