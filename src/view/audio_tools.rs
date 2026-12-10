@@ -3,8 +3,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 
-use crate::audio_index::{self, DuplicateGroup, FileId, Hit, Index, Progress, Query, Settings};
+use crate::audio_index::{
+    self, DuplicateGroup, FileId, Hit, Index, MatchKind, Progress, Query, Settings,
+};
 use crate::microphone::Recording;
+use crate::sound_embedding::{AUTO_EMBED_LIMIT, MODEL_ID, SoundEmbedding};
 
 use super::*;
 
@@ -19,6 +22,12 @@ pub(super) struct AudioTools {
     indexing: Option<Arc<Progress>>,
     retry: bool,
     hits: Vec<Hit>,
+    query_warnings: Vec<String>,
+    embedding: Arc<SoundEmbedding>,
+    embedding_progress: Option<Arc<Progress>>,
+    embedding_round: Option<Arc<AtomicBool>>,
+    embedding_error: Option<String>,
+    embedding_message: Option<String>,
     query: Option<Arc<AtomicBool>>,
     query_message: Option<String>,
     duplicates_message: Option<String>,
@@ -50,6 +59,12 @@ impl AudioTools {
             indexing: None,
             retry: false,
             hits: Vec::new(),
+            query_warnings: Vec::new(),
+            embedding: Arc::new(SoundEmbedding::new()),
+            embedding_progress: None,
+            embedding_round: None,
+            embedding_error: None,
+            embedding_message: None,
             query: None,
             query_message: None,
             duplicates_message: None,
@@ -81,6 +96,7 @@ impl AudioTools {
         }
         self.recording = None;
         self.hits.clear();
+        self.query_warnings.clear();
         self.query_message = None;
     }
 
@@ -88,6 +104,13 @@ impl AudioTools {
         if let Some(progress) = &self.indexing {
             progress.cancelled.store(true, Ordering::Relaxed);
         }
+        if let Some(round) = self.embedding_round.take() {
+            round.store(true, Ordering::Relaxed);
+        }
+        self.embedding_progress = None;
+        self.embedding_error = None;
+        self.embedding_message = None;
+        self.embedding.reset_cancel();
         self.discard_query();
         self.index = None;
         self.scan_revision = None;
@@ -243,6 +266,7 @@ impl Workspace {
                     }
                 }
                 this.poll_audio_tools(cx);
+                this.maybe_auto_generate_embeddings(cx);
                 cx.notify();
             })
             .ok();
@@ -349,9 +373,10 @@ impl Workspace {
         tools.query = Some(cancelled.clone());
         let token = cancelled.clone();
         let limit = tools.settings.limit;
+        let embedding = tools.embedding.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { index.search(input, limit, &token) });
+            .spawn(async move { index.search(input, limit, &token, Some(&embedding)) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {
@@ -367,17 +392,178 @@ impl Workspace {
                 }
                 tools.query = None;
                 match result {
-                    Ok(hits) => tools.hits = hits,
+                    Ok(outcome) => {
+                        tools.hits = outcome.hits;
+                        tools.query_warnings = outcome.warnings;
+                    }
                     Err(error) => tools.query_message = Some(error),
                 }
                 if tools.hits.is_empty() && tools.query_message.is_none() {
-                    tools.query_message = Some("没有找到足够相似的曲目".into());
+                    tools.query_message = Some(
+                        "没有找到足够相似的音频。同一录音可尝试更完整的片段；翻唱/不同音色建议录制 10–30 秒，并先生成声纹。"
+                            .into(),
+                    );
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// 少量缺失时静默回填声纹；超出上限或用户暂停时等待手动触发。
+    fn maybe_auto_generate_embeddings(&mut self, cx: &mut Context<Self>) {
+        let tools = &self.audio_tools;
+        if tools.embedding_progress.is_some()
+            || !tools.embedding.ready()
+            || tools.embedding.is_paused()
+        {
+            return;
+        }
+        let Some(index) = &tools.index else {
+            return;
+        };
+        let pending = index.embedding_pending(MODEL_ID);
+        if pending == 0 || pending > AUTO_EMBED_LIMIT {
+            return;
+        }
+        self.start_embedding_generation(cx);
+    }
+
+    /// 手动「生成声纹」：超出自动上限时先确认。
+    fn request_embedding_generation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.audio_tools.index.clone() else {
+            return;
+        };
+        let pending = index.embedding_pending(MODEL_ID);
+        if pending == 0 || self.audio_tools.embedding_progress.is_some() {
+            return;
+        }
+        if pending <= AUTO_EMBED_LIMIT {
+            self.start_embedding_generation(cx);
+            return;
+        }
+        let answer = window.prompt(
+            PromptLevel::Info,
+            "生成跨版本声纹？",
+            Some(&format!(
+                "将为 {pending} 首曲目生成跨版本声纹，CPU 占用与耗时都明显高于指纹分析，过程中可取消。继续？"
+            )),
+            &[
+                PromptButton::Ok("生成声纹".into()),
+                PromptButton::Cancel("取消".into()),
+            ],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await == Ok(0) {
+                this.update(cx, |this, cx| {
+                    this.start_embedding_generation(cx);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn start_embedding_generation(&mut self, cx: &mut Context<Self>) {
+        let tools = &mut self.audio_tools;
+        if tools.embedding_progress.is_some() {
+            return;
+        }
+        let Some(index) = tools.index.clone() else {
+            return;
+        };
+        if !tools.embedding.ready() {
+            tools.embedding_error = tools
+                .embedding
+                .status()
+                .error
+                .or_else(|| Some("跨版本声纹模型未就绪".to_owned()));
+            cx.notify();
+            return;
+        }
+        tools.embedding.resume();
+        tools.embedding_error = None;
+        tools.embedding_message = None;
+        let progress = Arc::new(Progress::default());
+        let round = Arc::new(AtomicBool::new(false));
+        tools.embedding_progress = Some(progress.clone());
+        tools.embedding_round = Some(round.clone());
+        let embedding = tools.embedding.clone();
+        let cache_path = tools.cache_path.clone();
+        let roots = tools.roots.clone();
+        let task_round = round.clone();
+        let task = cx.background_executor().spawn(async move {
+            let mut updated = (*index).clone();
+            let candidates = updated.embedding_candidates(MODEL_ID);
+            progress.total.store(candidates.len(), Ordering::Relaxed);
+            let mut failures = Vec::new();
+            let mut batch = Vec::new();
+            for (position, (file, path)) in candidates.into_iter().enumerate() {
+                if task_round.load(Ordering::Relaxed) || embedding.is_cancelled() {
+                    break;
+                }
+                progress.complete.store(position, Ordering::Relaxed);
+                match embedding.embed_track(&path) {
+                    Ok(windows) => batch.push((file, windows)),
+                    Err(error) => failures.push(format!("{}：{error}", path.display())),
+                }
+                if batch.len() >= 50 {
+                    updated.apply_embeddings(MODEL_ID, std::mem::take(&mut batch));
+                    if let Err(error) = updated.save(&cache_path) {
+                        failures.push(format!("保存索引失败：{error}"));
+                    }
+                }
+            }
+            if !batch.is_empty() {
+                updated.apply_embeddings(MODEL_ID, batch);
+                if let Err(error) = updated.save(&cache_path) {
+                    failures.push(format!("保存索引失败：{error}"));
+                }
+            }
+            progress
+                .complete
+                .store(progress.total.load(Ordering::Relaxed), Ordering::Relaxed);
+            (
+                updated,
+                failures,
+                task_round.load(Ordering::Relaxed) || embedding.is_cancelled(),
+                roots,
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let (updated, failures, cancelled, roots) = task.await;
+            this.update(cx, |this, cx| {
+                let tools = &mut this.audio_tools;
+                let current = tools
+                    .embedding_round
+                    .as_ref()
+                    .is_some_and(|token| Arc::ptr_eq(token, &round));
+                if current {
+                    tools.embedding_progress = None;
+                    tools.embedding_round = None;
+                }
+                if current && tools.roots == roots {
+                    tools.index = Some(Arc::new(updated));
+                    tools.embedding_error = (!failures.is_empty()).then(|| failures.join("；"));
+                    if cancelled {
+                        tools.embedding_message = Some("已取消声纹生成，已完成的部分保留。".into());
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn cancel_embedding_generation(&mut self, cx: &mut Context<Self>) {
+        // 取消本轮并暂停自动回填，直到下次手动「生成声纹」。
+        self.audio_tools.embedding.cancel();
         cx.notify();
     }
 
@@ -697,7 +883,12 @@ impl Workspace {
                             .bg(fade(theme_color(ACCENT), 0.12))
                             .text_xs()
                             .text_color(theme_color(ACCENT))
-                            .child(format!("{}%", hit.score)),
+                            .child(match hit.kind {
+                                MatchKind::Recording => format!("同一录音 · {}%", hit.score),
+                                MatchKind::Similar => {
+                                    format!("相似版本 · {:.0}%", hit.similarity * 100.0)
+                                }
+                            }),
                     )
                     .child(self.tiny_button(
                         "在访达中显示",
@@ -719,11 +910,82 @@ impl Workspace {
             })
             .collect::<Vec<_>>();
         let query_message = state.query_message.clone();
+        let query_warnings = state.query_warnings.clone();
+        let has_similar = state.hits.iter().any(|hit| hit.kind == MatchKind::Similar);
+        let embedding_status = state.embedding.status();
+        let (embedded, eligible) = state
+            .index
+            .as_ref()
+            .map(|index| index.embedding_counts(MODEL_ID))
+            .unwrap_or((0, 0));
+        let pending_embeddings = eligible.saturating_sub(embedded);
+        let embedding_busy = state.embedding_progress.is_some();
+        let embedding_progress = state.embedding_progress.as_ref().map(|progress| {
+            (
+                progress.complete.load(Ordering::Relaxed),
+                progress.total.load(Ordering::Relaxed),
+            )
+        });
+        let embedding_error = state.embedding_error.clone();
+        let embedding_message = state.embedding_message.clone();
         let mut search_panel = tool_panel()
             .child(tool_header(
                 "以声搜声",
-                "选择本地音频片段，或录制 5–30 秒环境人声/旋律来检索曲库。",
+                "可导入外部录音，或用麦克风录制 5–30 秒音乐片段（建议 10 秒以上）。相同录音按指纹匹配；翻唱、不同音色先由内置声纹召回，再用旋律对齐排序。音频在本机识别。",
             ))
+            .when(usable, |panel| {
+                panel
+                    .child(if embedding_status.ready {
+                        tool_message(format!(
+                            "跨版本声纹已生成 {embedded} / {eligible} 首。首次生成需要逐首推理，耗时较长。"
+                        ))
+                    } else {
+                        tool_banner(
+                            format!(
+                                "当前安装缺少内置声纹模型，跨版本识别不可用；同一录音仍可按指纹检索。{}",
+                                embedding_status.error.clone().unwrap_or_default()
+                            ),
+                            false,
+                        )
+                    })
+                    .when(
+                        embedding_status.ready && !embedding_busy && pending_embeddings > 0,
+                        |panel| {
+                            panel.child(div().flex().child(self.tiny_button(
+                                "生成声纹",
+                                "generate-embeddings",
+                                cx,
+                                |this, window, cx| {
+                                    this.request_embedding_generation(window, cx)
+                                },
+                            )))
+                        },
+                    )
+                    .when_some(embedding_progress, |panel, (complete, total)| {
+                        let ratio = if total == 0 {
+                            0.0
+                        } else {
+                            (complete as f32 / total as f32).clamp(0.0, 1.0)
+                        };
+                        panel.child(tool_progress_bar(ratio)).child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(tool_message(format!(
+                                    "正在生成声纹 · {complete} / {total}"
+                                )))
+                                .child(self.tiny_button(
+                                    "取消",
+                                    "cancel-embeddings",
+                                    cx,
+                                    |this, _, cx| this.cancel_embedding_generation(cx),
+                                )),
+                        )
+                    })
+                    .children(embedding_error.map(|error| tool_banner(error, true)))
+                    .children(embedding_message.map(tool_message))
+            })
             .when(!usable && !searching, |panel| {
                 panel.child(tool_message(if !enabled {
                     "启用音频索引后，即可搜索本地曲库。".into()
@@ -756,6 +1018,9 @@ impl Workspace {
             let seconds = elapsed as f64 / 1000.0;
             let ready = elapsed >= 5_000;
             search_panel = search_panel
+                .child(tool_message(
+                    "录音使用原始输入，不叠加系统降噪与回声消除；建议录制 10–30 秒清晰片段".into(),
+                ))
                 .child(tool_progress_bar((seconds / 30.0).clamp(0.0, 1.0) as f32))
                 .child(
                     div()
@@ -865,7 +1130,14 @@ impl Workspace {
         }
         search_panel = search_panel
             .children(query_message.map(|message| tool_message(message)))
-            .children(results);
+            .children(query_warnings.into_iter().map(tool_message))
+            .children(results)
+            .when(has_similar, |panel| {
+                panel.child(tool_message(
+                    "「相似版本」按旋律与声纹综合排序；两类结果的百分比口径不同（指纹重合度 / 旋律相似度），不能直接比较。"
+                        .into(),
+                ))
+            });
 
         let state = &self.audio_tools;
         let duplicate_count = state.duplicates.len();

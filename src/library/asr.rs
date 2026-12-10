@@ -215,7 +215,7 @@ mod tests {
         for directory in [
             ".hidden/model",
             "separation/model",
-            "tts/kokoro-int8-multi-lang-v1_1",
+            "tts/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia",
             "first/second/third/model/fifth",
             "incomplete",
         ] {

@@ -43,7 +43,7 @@ use crate::library::{
     Exporter, Library, LibraryChange, LibraryFilter, MAX_SUBTITLE_SEGMENTS, ModelCatalog,
     ModelDownload, Mutation, SeparatedAudio, SubtitleDelivery, SubtitleEdit, SubtitleFormat,
     SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle, format_report,
-    list_subtitles, load_subtitle, remap_scheduled_songs,
+    list_subtitles, load_subtitle, prepare_subtitle_media, remap_scheduled_songs,
 };
 use crate::library::{separation, subtitle_generation};
 use crate::lyrics::{self, PlaybackSample};
@@ -87,6 +87,8 @@ enum Dialog {
         files: Vec<PathBuf>,
         folder_id: Option<String>,
         category: String,
+        /// 口播素材导入：完成后把新增曲目加入字幕待生成记录。
+        subtitle_media: bool,
     },
     FileReport {
         summary: String,
@@ -173,6 +175,12 @@ struct SubtitleCatalog {
     editor_task: Option<gpui::Task<()>>,
     editor: Option<SegmentEditor>,
     refresh: bool,
+}
+
+/// 口播素材导入的暂存目录与提取失败原因，随导入对话框保留到提交。
+struct SubtitleMediaImport {
+    staging: Option<tempfile::TempDir>,
+    failures: Vec<String>,
 }
 
 impl SubtitleCatalog {
@@ -391,6 +399,7 @@ pub struct Workspace {
     track_lyrics_task: Option<gpui::Task<()>>,
     editing_subtitle: bool,
     subtitle_catalog: SubtitleCatalog,
+    subtitle_media_import: Option<SubtitleMediaImport>,
     segment_fields: [Entity<TextField>; 3],
     song_scroll: gpui::UniformListScrollHandle,
     queue_scroll: gpui::UniformListScrollHandle,
@@ -681,6 +690,7 @@ impl Workspace {
             track_lyrics_task: None,
             editing_subtitle: false,
             subtitle_catalog: SubtitleCatalog::default(),
+            subtitle_media_import: None,
             segment_fields,
             song_scroll: Default::default(),
             queue_scroll: Default::default(),
@@ -1236,14 +1246,59 @@ impl Workspace {
                 files,
                 folder_id,
                 category,
+                subtitle_media,
             } => {
                 let Some(folder_id) = folder_id else {
                     self.dialog_feedback = Some("请选择目标音乐文件夹".into());
                     cx.notify();
                     return;
                 };
-                let mutation = self.library.import_to_folder(&folder_id, &category, &files);
+                let before: HashSet<String> = if subtitle_media {
+                    self.library
+                        .snapshot
+                        .songs
+                        .iter()
+                        .map(|song| song.key.clone())
+                        .collect()
+                } else {
+                    HashSet::new()
+                };
+                let mut mutation = self.library.import_to_folder(&folder_id, &category, &files);
+                // 导入完成后才释放提取音轨的临时目录。
+                let failures = match self.subtitle_media_import.take() {
+                    Some(SubtitleMediaImport { staging, failures }) => {
+                        drop(staging);
+                        failures
+                    }
+                    None => Vec::new(),
+                };
+                if subtitle_media && let Some(report) = mutation.report.as_mut() {
+                    report.total += failures.len();
+                    report.failed += failures.len();
+                    report.failures.extend(failures);
+                }
                 self.apply_mutation(mutation);
+                if subtitle_media {
+                    let fresh: Vec<String> = self
+                        .library
+                        .snapshot
+                        .songs
+                        .iter()
+                        .map(|song| song.key.clone())
+                        .filter(|key| !before.contains(key))
+                        .collect();
+                    for key in fresh.iter().rev() {
+                        self.subtitle_catalog.select_track(key.clone());
+                    }
+                    self.subtitle_catalog.refresh = true;
+                    self.reload_subtitle_catalog(cx);
+                    let message = if fresh.is_empty() {
+                        "导入完成".to_owned()
+                    } else {
+                        format!("已导入 {} 个音频", fresh.len())
+                    };
+                    self.show_toast(message, false, cx);
+                }
                 Ok(())
             }
         };
@@ -1779,8 +1834,9 @@ impl Workspace {
                 model,
                 target,
                 captions,
+                separate,
             }) => {
-                self.start_api_audio_task(task, key, model, target, captions, cx);
+                self.start_api_audio_task(task, key, model, target, captions, separate, cx);
             }
             api::tasks::Job::AsrLoad { id, root } => {
                 if self.library.asr_model_preferences().root() == root {
@@ -1799,6 +1855,7 @@ impl Workspace {
         model: String,
         target: Option<separation::Target>,
         captions: bool,
+        separate: bool,
         cx: &mut Context<Self>,
     ) {
         enum Output {
@@ -1834,31 +1891,49 @@ impl Workspace {
             let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel();
             let processing = cx.background_executor().spawn(async move {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let (model, target, accompaniment) =
-                        separation::Catalog::discover(&models)?.for_task(&model, target)?;
-                    let request = separation::Request {
-                        subtitles: records,
-                        key: song.key.clone(),
-                        source: PathBuf::from(&song.path),
-                        model,
-                        target,
-                        accompaniment,
-                    };
                     if let Some(session) = &model_session {
-                        subtitle_generation::generate(request, song, session, |stage| {
+                        let progress = |stage: subtitle_generation::Stage| {
                             let (phase, current, total) = match stage {
                                 subtitle_generation::Stage::Separating => ("separating", 0, 0),
-                                subtitle_generation::Stage::Normalizing => ("normalizing", 0, 0),
-                                subtitle_generation::Stage::Transcribing { current, total } => {
-                                    ("transcribing", current, total)
+                                subtitle_generation::Stage::Normalizing { .. } => {
+                                    ("normalizing", 0, 0)
                                 }
+                                subtitle_generation::Stage::Transcribing {
+                                    current, total, ..
+                                } => ("transcribing", current, total),
                                 subtitle_generation::Stage::Saving => ("saving", 0, 0),
                             };
                             reporter.progress(phase, stage.label(), current, total);
                             let _ = progress_tx.send(stage);
-                        })
-                        .map(Output::Subtitles)
+                        };
+                        if separate {
+                            let (model, target, accompaniment) =
+                                separation::Catalog::discover(&models)?.for_task(&model, target)?;
+                            let request = separation::Request {
+                                subtitles: records,
+                                key: song.key.clone(),
+                                source: PathBuf::from(&song.path),
+                                model,
+                                target,
+                                accompaniment,
+                            };
+                            subtitle_generation::generate(request, song, session, progress)
+                                .map(Output::Subtitles)
+                        } else {
+                            subtitle_generation::generate_direct(records, song, session, progress)
+                                .map(Output::Subtitles)
+                        }
                     } else {
+                        let (model, target, accompaniment) =
+                            separation::Catalog::discover(&models)?.for_task(&model, target)?;
+                        let request = separation::Request {
+                            subtitles: records,
+                            key: song.key.clone(),
+                            source: PathBuf::from(&song.path),
+                            model,
+                            target,
+                            accompaniment,
+                        };
                         reporter.progress(
                             "separating",
                             subtitle_generation::Stage::Separating.label(),
@@ -1908,8 +1983,7 @@ impl Workspace {
                                 }
                             };
                             let record = separation::result_document(&directory, &current.key)
-                                .map_err(anyhow::Error::msg)?
-                                .ok_or_else(|| anyhow::anyhow!("分离结果已移除"))?;
+                                .map_err(anyhow::Error::msg)?;
                             if let Some(subtitle) = subtitle {
                                 let mut value = subtitle.document(true);
                                 value["sourcePath"] = json!(current.path);
@@ -1919,7 +1993,10 @@ impl Workspace {
                                         .and_then(|ext| ext.to_str())
                                         .map(str::to_ascii_lowercase)
                                 );
-                                value["separation"] = record["separation"].clone();
+                                value["separation"] = record
+                                    .as_ref()
+                                    .map(|record| record["separation"].clone())
+                                    .unwrap_or(Value::Null);
                                 value["duration"] = json!(
                                     subtitle
                                         .segments()
@@ -1930,6 +2007,8 @@ impl Workspace {
                                 value["savedPath"] = json!(subtitle.record_path());
                                 Ok(value)
                             } else {
+                                let record =
+                                    record.ok_or_else(|| anyhow::anyhow!("分离结果已移除"))?;
                                 Ok(json!({"key":current.key,"separation":record["separation"]}))
                             }
                         }));
@@ -3250,7 +3329,59 @@ impl Workspace {
                         files,
                         folder_id,
                         category,
+                        subtitle_media: false,
                     });
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn import_subtitle_media(&mut self, cx: &mut Context<Self>) {
+        if self.library.online_folders().is_empty() {
+            self.show_toast("请先添加并连接至少一个音乐文件夹", true, cx);
+            return;
+        }
+        if self.library.snapshot.categories.is_empty() {
+            self.show_toast("请先在曲库中创建分类，再导入音频", true, cx);
+            return;
+        }
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("导入口播音频 / 视频".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(files))) = receiver.await else {
+                return;
+            };
+            if files.is_empty() {
+                return;
+            }
+            let prepared = cx
+                .background_executor()
+                .spawn(async move { prepare_subtitle_media(&files) })
+                .await;
+            this.update(cx, |this, cx| {
+                match prepared {
+                    Ok(media) => {
+                        let (folder_id, category) = this.default_import_target();
+                        this.subtitle_media_import = Some(SubtitleMediaImport {
+                            staging: media.staging,
+                            failures: media.failures,
+                        });
+                        this.dialog_feedback = None;
+                        this.dialog = Some(Dialog::Import {
+                            files: media.sources,
+                            folder_id,
+                            category,
+                            subtitle_media: true,
+                        });
+                    }
+                    Err(error) => this.show_toast(error, true, cx),
                 }
                 cx.notify();
             })
@@ -6653,18 +6784,31 @@ impl Workspace {
         let title = song.title.clone();
         let models_root = self.library.asr_model_preferences().root();
         let subtitles = self.library.subtitle_directory();
+        let separate = self.library.prefs.subtitle_separation_enabled;
         let previous_model = captions
             .then(|| self.library.prefs.separation_model.clone())
             .flatten();
         self.separating.insert(key.clone());
         if captions {
             self.subtitle_feedback = None;
-            self.subtitle_progress = Some((key.clone(), "正在查找人声分离模型…".into()));
+            self.subtitle_progress = Some((
+                key.clone(),
+                if separate {
+                    "正在查找人声分离模型…"
+                } else {
+                    "准备识别原始音频…"
+                }
+                .into(),
+            ));
         }
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let mut asr_exited = false;
             let result: anyhow::Result<Option<Output>> = async {
+                let request = if captions && !separate {
+                    None
+                } else {
+                    let flow = async {
                 let mut catalog = cx
                     .background_executor()
                     .spawn(async move { separation::Catalog::discover(&models_root) })
@@ -6700,10 +6844,10 @@ impl Workspace {
                     )
                 })?;
                 let Ok(index) = selection.await else {
-                    return Ok(None);
+                    return Ok::<_, anyhow::Error>(None);
                 };
                 if index >= catalog.models.len() {
-                    return Ok(None);
+                    return Ok::<_, anyhow::Error>(None);
                 }
                 let model = catalog.models.remove(index);
                 let target = if let Some(target) = model.target {
@@ -6725,7 +6869,7 @@ impl Workspace {
                     match selection.await {
                         Ok(0) => separation::Target::Vocals,
                         Ok(1) => separation::Target::Instrumental,
-                        _ => return Ok(None),
+                        _ => return Ok::<_, anyhow::Error>(None),
                     }
                 };
                 if captions {
@@ -6747,7 +6891,7 @@ impl Workspace {
                         )
                     })?;
                     if confirm.await != Ok(0) {
-                        return Ok(None);
+                        return Ok::<_, anyhow::Error>(None);
                     }
                     this.update(cx, |this, _| {
                         let model = model.id();
@@ -6756,22 +6900,36 @@ impl Workspace {
                         }
                     })?;
                 }
-                let request = separation::Request {
-                    subtitles,
+                Ok(Some(separation::Request {
+                    subtitles: subtitles.clone(),
                     key: key.clone(),
                     source,
                     model,
                     target,
                     accompaniment: catalog.accompaniment,
+                }))
+                    };
+                    flow.await?
                 };
                 if let Some(session) = session.clone() {
                     let (sender, mut stages) =
                         tokio::sync::mpsc::unbounded_channel::<subtitle_generation::Stage>();
                     let task = cx.background_executor().spawn(async move {
-                        let result =
-                            subtitle_generation::generate(request, song, &session, |stage| {
-                                let _ = sender.send(stage);
-                            });
+                        let result = match request {
+                            Some(request) => {
+                                subtitle_generation::generate(request, song, &session, |stage| {
+                                    let _ = sender.send(stage);
+                                })
+                            }
+                            None => subtitle_generation::generate_direct(
+                                subtitles,
+                                song,
+                                &session,
+                                |stage| {
+                                    let _ = sender.send(stage);
+                                },
+                            ),
+                        };
                         (result, !session.is_running())
                     });
                     while let Some(stage) = stages.recv().await {
@@ -6793,6 +6951,9 @@ impl Workspace {
                     }
                     result.map(Output::Subtitles).map(Some)
                 } else {
+                    let Some(request) = request else {
+                        return Ok(None);
+                    };
                     this.update(cx, |this, cx| {
                         this.notice = format!("正在分离《{title}》的人声与伴奏");
                         cx.notify();
@@ -6889,6 +7050,8 @@ impl Workspace {
         let selected = state.generation_key.as_deref();
         let track = selected.and_then(|key| self.library.song(key));
         let can_select = self.subtitle_progress.is_none() && !self.editing_subtitle;
+        let separate = self.library.prefs.subtitle_separation_enabled;
+        let interactive = can_select;
         let can_generate = can_select
             && !self.asr_busy()
             && self.asr_session.is_some()
@@ -7059,7 +7222,7 @@ impl Workspace {
                                     Some(Ok(text)) | Some(Err(text)) => text.clone(),
                                     None => "正在读取字幕".into(),
                                 };
-                                row.when(cfg!(target_os = "macos"), |row| {
+                                row.when(cfg!(target_os = "macos") && record.separated, |row| {
                                     row.child(
                                         div().px_3().pt_2().flex().gap_2().children(
                                             [
@@ -7135,6 +7298,13 @@ impl Workspace {
                                                 ),
                                             ]
                                             .into_iter()
+                                            .filter(|(delivery, _, _)| {
+                                                record.separated
+                                                    || !matches!(
+                                                        delivery,
+                                                        SubtitleDelivery::Audio(_)
+                                                    )
+                                            })
                                             .map(
                                                 |(delivery, label, id)| {
                                                     let key = record.key.clone();
@@ -7158,6 +7328,16 @@ impl Workspace {
                                             ),
                                         ),
                                 )
+                                .when(!record.separated, |row| {
+                                    row.child(
+                                        div()
+                                            .px_3()
+                                            .pt_2()
+                                            .text_xs()
+                                            .text_color(theme_color(MUTED))
+                                            .child("未进行人声分离 · 直接识别原始音频"),
+                                    )
+                                })
                                 .child(
                                     div()
                                         .id("subtitle-record-preview")
@@ -7212,6 +7392,12 @@ impl Workspace {
                                         )
                                     },
                                 ))
+                                .child(self.tiny_button(
+                                    "导入音频",
+                                    "import-subtitle-media",
+                                    cx,
+                                    |this, _, cx| this.import_subtitle_media(cx),
+                                ))
                             })
                             .child(self.tiny_button(
                                 "刷新",
@@ -7260,7 +7446,11 @@ impl Workspace {
                                                     / 1_000_000.0
                                             )
                                         } else if self.asr_session.is_some() {
-                                            "识别模型已就绪。生成时将分离人声并输出字幕。".into()
+                                            if separate {
+                                                "识别模型已就绪。下一步选择人声分离模型；伴奏固定使用内置伴奏模型，歌词识别只使用分离后的人声轨。".into()
+                                            } else {
+                                                "识别模型已就绪。将直接对源音频归一化并识别；不会生成人声 / 伴奏交付物，已有分离文件会被清理。".into()
+                                            }
                                         } else if self.asr_loading.is_some() {
                                             "正在加载语音识别模型…".into()
                                         } else if self.default_asr_model_complete() {
@@ -7276,7 +7466,11 @@ impl Workspace {
                                 let key = song.key.clone();
                                 row.child(self.settings_button(
                                     "confirm-generate-subtitle",
-                                    "生成字幕…",
+                                    if separate {
+                                        "选择模型并生成字幕"
+                                    } else {
+                                        "直接识别并生成字幕"
+                                    },
                                     true,
                                     true,
                                     cx,
@@ -7349,6 +7543,42 @@ impl Workspace {
                                         },
                                     ))
                                 },
+                            ),
+                    )
+                    .child(
+                        div()
+                            .pt_2()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                controls::toggle_switch(
+                                    "subtitle-separation-toggle",
+                                    separate,
+                                    self.keyboard_focus_visible,
+                                    cx,
+                                    move |this, _, cx| {
+                                        if !interactive {
+                                            return;
+                                        }
+                                        let next = !this.library.prefs.subtitle_separation_enabled;
+                                        this.update_settings(|prefs| {
+                                            prefs.subtitle_separation_enabled = next;
+                                        });
+                                        cx.notify();
+                                    },
+                                )
+                                .when(!interactive, |switch| switch.opacity(0.5)),
+                            )
+                            .child(div().text_sm().child("人声分离"))
+                            .child(
+                                div().text_xs().text_color(theme_color(MUTED)).child(
+                                    if separate {
+                                        "先分离人声与伴奏，仅识别分离后的人声轨（推荐歌曲）"
+                                    } else {
+                                        "直接识别原始音频，不产出人声 / 伴奏文件（推荐口播、语音）"
+                                    },
+                                ),
                             ),
                     )
                     .when_some(status, |row, (_, message)| {
@@ -12731,12 +12961,24 @@ impl Workspace {
                 "批量移动".to_owned(),
                 format!("将已选的 {} 首曲目移动到目标分类目录。", keys.len()),
             ),
-            Dialog::Import { files, .. } => (
-                "导入音乐".to_owned(),
-                format!(
-                    "已选择 {} 个文件，请确认写入的目标文件夹与场景分类。",
-                    files.len()
-                ),
+            Dialog::Import {
+                files,
+                subtitle_media,
+                ..
+            } => (
+                if *subtitle_media {
+                    "导入口播音频 / 视频".to_owned()
+                } else {
+                    "导入音乐".to_owned()
+                },
+                if *subtitle_media {
+                    "音频直接复制到曲库；视频会自动提取首条音轨（AAC / M4A）后导入，原文件不会被修改。导入完成后自动加入字幕生成记录列表。".to_owned()
+                } else {
+                    format!(
+                        "已选择 {} 个文件，请确认写入的目标文件夹与场景分类。",
+                        files.len()
+                    )
+                },
             ),
             Dialog::FileReport { summary, .. } => ("文件操作结果".to_owned(), summary.clone()),
             Dialog::Loop { key } => (
@@ -12846,7 +13088,10 @@ impl Workspace {
                         .gap_2p5()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(Dialog::Import {
-                                files, category, ..
+                                files,
+                                category,
+                                subtitle_media,
+                                ..
                             }) = this.dialog.clone()
                             {
                                 this.dialog_feedback = None;
@@ -12854,6 +13099,7 @@ impl Workspace {
                                     files,
                                     folder_id: Some(fid.clone()),
                                     category,
+                                    subtitle_media,
                                 });
                                 cx.notify();
                             }
@@ -12924,6 +13170,7 @@ impl Workspace {
                 files,
                 folder_id,
                 category,
+                ..
             } => {
                 let folder_name = folder_id
                     .as_deref()
@@ -13276,11 +13523,15 @@ impl Workspace {
             Dialog::Move { key, .. } => Dialog::Move { key, category },
             Dialog::MoveBatch { keys, .. } => Dialog::MoveBatch { keys, category },
             Dialog::Import {
-                files, folder_id, ..
+                files,
+                folder_id,
+                subtitle_media,
+                ..
             } => Dialog::Import {
                 files,
                 folder_id,
                 category,
+                subtitle_media,
             },
             other => other,
         });

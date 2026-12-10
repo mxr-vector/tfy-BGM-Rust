@@ -51,7 +51,11 @@ pub const GROUPS: &[Group] = &[
             ("PUT", "/v1/subtitles/text", "编辑原文"),
             ("DELETE", "/v1/subtitles/track", "删除字幕"),
             ("GET", "/v1/subtitles/export", "下载字幕"),
-            ("POST", "/v1/subtitles/generate", "生成字幕"),
+            (
+                "POST",
+                "/v1/subtitles/generate",
+                "生成字幕（separate=false 时直接识别原始音频）",
+            ),
         ],
     },
     Group {

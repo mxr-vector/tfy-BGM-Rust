@@ -141,7 +141,7 @@ impl Prepared {
             Fingerprint::read(current_source)? == self.fingerprint,
             "源音频已经更改，请重新分离"
         );
-        let previous = subtitles::verified_separation_directory(&self.subtitles, &self.key)
+        let previous = subtitles::delivery_directory(&self.subtitles, &self.key)
             .map_err(anyhow::Error::msg)?;
         let dest = if let Some(previous) = &previous {
             for name in ["subtitles.srt", "subtitles.lrc"]
@@ -169,12 +169,10 @@ impl Prepared {
         let subtitle = subtitle
             .map(|(song, pending)| {
                 pending.stage(
-                    &self.subtitles,
                     &self.staging,
                     &dest,
                     song,
-                    &self.model_name,
-                    models::ACCOMPANIMENT,
+                    Some((&self.model_name, models::ACCOMPANIMENT)),
                 )
             })
             .transpose()?;

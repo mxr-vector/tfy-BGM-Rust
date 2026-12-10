@@ -41,19 +41,6 @@ struct Matcha {
 
 #[repr(C)]
 #[derive(Default)]
-struct Kokoro {
-    model: CStr,
-    voices: CStr,
-    tokens: CStr,
-    data: CStr,
-    length_scale: f32,
-    dict: CStr,
-    lexicon: CStr,
-    lang: CStr,
-}
-
-#[repr(C)]
-#[derive(Default)]
 struct Kitten {
     model: CStr,
     voices: CStr,
@@ -111,7 +98,6 @@ struct TtsModel {
     debug: i32,
     provider: CStr,
     matcha: Matcha,
-    kokoro: Kokoro,
     kitten: Kitten,
     zipvoice: ZipVoice,
     pocket: Pocket,
@@ -172,7 +158,6 @@ pub struct Engine {
     release_audio: DestroyAudio,
     _library: Library,
     pub rate: u32,
-    pub speakers: i32,
 }
 
 impl Engine {
@@ -185,8 +170,6 @@ impl Engine {
             unsafe { sherpa::symbol(&lib, b"SherpaOnnxDestroyOfflineTts\0")? };
         let rate: unsafe extern "C" fn(Opaque) -> i32 =
             unsafe { sherpa::symbol(&lib, b"SherpaOnnxOfflineTtsSampleRate\0")? };
-        let speakers: unsafe extern "C" fn(Opaque) -> i32 =
-            unsafe { sherpa::symbol(&lib, b"SherpaOnnxOfflineTtsNumSpeakers\0")? };
         let generate =
             unsafe { sherpa::symbol(&lib, b"SherpaOnnxOfflineTtsGenerateWithConfig\0")? };
         let release_audio =
@@ -253,19 +236,8 @@ impl Engine {
                     ..ZipVoice::default()
                 };
             }
-            Family::Kokoro => {
-                primary = in_dir(&[model.model_file(directory)])?;
-                secondary = in_dir(&["voices.bin"])?;
-                tokens = in_dir(&["tokens.txt"])?;
-                lexicon = in_dir(&["lexicon-us-en.txt", "lexicon-zh.txt"])?;
-                cfg.model.kokoro = Kokoro {
-                    model: primary.as_ptr(),
-                    voices: secondary.as_ptr(),
-                    tokens: tokens.as_ptr(),
-                    lexicon: lexicon.as_ptr(),
-                    length_scale: 1.0,
-                    ..Kokoro::default()
-                };
+            Family::EdgeTTS => {
+                return Err("Edge 在线朗读不使用本地推理进程".into());
             }
             Family::CosyVoice3 => {
                 return Err("CosyVoice3 使用独立 Python ONNX 进程".into());
@@ -273,43 +245,38 @@ impl Engine {
         }
         let handle =
             NonNull::new(unsafe { create(&cfg) }.cast_mut()).ok_or("未能初始化语音模型")?;
-        let info = unsafe { (rate(handle.as_ptr()), speakers(handle.as_ptr())) };
+        let sample_rate = unsafe { rate(handle.as_ptr()) };
         Ok(Self {
             handle,
             destroy,
             generate,
             release_audio,
             _library: lib,
-            rate: info.0.try_into().unwrap_or(0),
-            speakers: info.1,
+            rate: sample_rate.try_into().unwrap_or(0),
         })
     }
 
     pub fn synthesize(
         &self,
         text: &str,
-        speaker: i32,
         speed: f32,
         reference: Option<(&str, u32, &[f32])>,
     ) -> Result<Vec<f32>, String> {
         let text = CString::new(text).map_err(|_| "文本包含无效字符")?;
-        let mut config = Generation {
-            speaker,
+        let Some((transcript, rate, samples)) = reference else {
+            return Err("请提供参考录音".into());
+        };
+        let prompt = CString::new(transcript).map_err(|_| "参考文本无效")?;
+        let config = Generation {
             speed,
             silence_scale: 0.3,
             steps: 4,
+            reference_text: prompt.as_ptr(),
+            reference_audio: samples.as_ptr(),
+            reference_len: samples.len() as i32,
+            reference_rate: rate as i32,
             ..Generation::default()
         };
-        let prompt;
-        if let Some((transcript, rate, samples)) = reference {
-            prompt = CString::new(transcript).map_err(|_| "参考文本无效")?;
-            config.reference_text = prompt.as_ptr();
-            config.reference_audio = samples.as_ptr();
-            config.reference_len = samples.len() as i32;
-            config.reference_rate = rate as i32;
-        } else if !(0..self.speakers).contains(&speaker) {
-            return Err("所选 Kokoro 语音不可用".into());
-        }
         let audio = unsafe {
             (self.generate)(
                 self.handle.as_ptr(),

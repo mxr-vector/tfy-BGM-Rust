@@ -2,7 +2,7 @@
 name = "tfy-bgm-gpui"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.92"
 description = "听风吟 BGM 曲库的 GPUI 桌面客户端"
 license = "Apache-2.0"
 publish = false
@@ -16,6 +16,8 @@ bgm-core = { path = "core" }
 chrono = "0.4"
 cpal = "0.18"
 dirs = "6"
+# 在线朗读：Microsoft Edge Read Aloud 的 WebSocket 客户端（无需下载模型）。
+edge-tts-rust = "0.1.7"
 fastrand = "2"
 gpui = "0.2.2"
 http = "1"
@@ -23,12 +25,20 @@ httparse = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libloading = "0.8"
 notify = "8"
+# 以声搜声的跨版本识别：CLAP HTSAT 音频嵌入。运行库随包分发，运行时动态加载。
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
 rodio = "0.23"
+# WebSocket 建连前显式安装进程级 CryptoProvider；依赖树里只有 ring 一个后端。
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# 解码 edge-tts 返回的 MP3 音频（纯 Rust，不依赖 ffmpeg）。
+symphonia-bundle-mp3 = "0.5"
+symphonia-core = "0.5"
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 unicode-segmentation = "1"
 url = "2"
 

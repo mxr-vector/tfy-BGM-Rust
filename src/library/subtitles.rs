@@ -15,7 +15,7 @@ pub(crate) use records::delete_subtitle_if_present;
 mod text;
 pub use records::{SubtitleSummary, delete_subtitle, list_subtitles, migrate_subtitle};
 pub(super) use records::{
-    delete_standalone_separation, separation_record, stem as separation_stem,
+    delete_standalone_separation, delivery_directory, separation_record, stem as separation_stem,
     verified_separation_directory,
 };
 pub use text::MAX_SEGMENTS as MAX_SUBTITLE_SEGMENTS;
@@ -467,6 +467,122 @@ pub fn export_subtitle(path: &Path, text: &str) -> Result<(), String> {
     commit_writes(vec![StagedWrite::new(path.into(), text.as_bytes(), false)?])
 }
 
+/// 口播素材的视频容器扩展名：命中后用 FFmpeg 提取首条音轨。
+const MEDIA_EXTENSIONS: [&str; 23] = [
+    "aac", "wma", "opus", "aiff", "caf", "amr", "mp4", "mov", "mkv", "webm", "m4v", "avi", "flv",
+    "ts", "mpg", "mpeg", "wmv", "3gp", "ogv", "vob", "m2ts", "asf", "rmvb",
+];
+
+/// 口播素材导入前的准备结果：可直接导入的源文件、提取音轨的临时目录与逐条失败原因。
+#[derive(Debug)]
+pub struct PreparedMedia {
+    pub sources: Vec<PathBuf>,
+    pub staging: Option<tempfile::TempDir>,
+    pub failures: Vec<String>,
+}
+
+/// 口播素材导入前的准备：音频直接作为源，视频先提取首条音轨（AAC / M4A）。
+pub fn prepare_subtitle_media(files: &[PathBuf]) -> Result<PreparedMedia, String> {
+    let mut sources = Vec::new();
+    let mut failures = Vec::new();
+    let mut staging: Option<tempfile::TempDir> = None;
+    for file in files {
+        let name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        if bgm_core::library::audio_extension(name).is_some() {
+            sources.push(file.clone());
+            continue;
+        }
+        let extension = Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if !MEDIA_EXTENSIONS.contains(&extension.as_str()) {
+            failures.push(format!("{}：不支持的媒体格式", file.display()));
+            continue;
+        }
+        let directory = match &staging {
+            Some(directory) => directory,
+            None => staging.insert(tempfile::tempdir().map_err(|error| error.to_string())?),
+        };
+        match extract_audio_track(file, directory.path()) {
+            Ok(extracted) => sources.push(extracted),
+            Err(error) => failures.push(format!("{}：{error}", file.display())),
+        }
+    }
+    if sources.is_empty() {
+        return Err(if failures.is_empty() {
+            "未选择可导入的媒体".to_owned()
+        } else {
+            failures.join("；")
+        });
+    }
+    Ok(PreparedMedia {
+        sources,
+        staging,
+        failures,
+    })
+}
+
+/// 从视频或其它容器中提取首条音轨，转码为 AAC（M4A）。
+fn extract_audio_track(source: &Path, directory: &Path) -> Result<PathBuf, String> {
+    let ffmpeg = bgm_core::loudness::ffmpeg_path()
+        .ok_or("未检测到 ffmpeg，请安装 ffmpeg 或设置 TFY_FFMPEG")?;
+    let stem: String = source
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("audio")
+        .chars()
+        .take(100)
+        .collect();
+    let mut target = directory.join(format!("{stem}.m4a"));
+    let mut suffix = 2;
+    while target.exists() {
+        target = directory.join(format!("{stem} ({suffix}).m4a"));
+        suffix += 1;
+    }
+    let mut command = bgm_core::process::quiet_command(&ffmpeg);
+    command
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-y",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+        ])
+        .arg(source)
+        .args([
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "160k",
+            "-f",
+            "mp4",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(&target);
+    let output = command.output().map_err(|_| "无法启动 ffmpeg".to_owned())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message: String = stderr.trim().chars().take(400).collect();
+        return Err(format!("音轨提取失败：{message}"));
+    }
+    if fs::metadata(&target).map_or(0, |metadata| metadata.len()) <= 44 {
+        return Err("提取后的音轨为空".to_owned());
+    }
+    Ok(target)
+}
+
 struct StagedWrite {
     path: PathBuf,
     next: NamedTempFile,
@@ -777,5 +893,75 @@ mod tests {
         assert_eq!(fs::read_to_string(existing).unwrap(), "旧字幕");
         assert!(!missing.exists());
         assert!(blocked.is_dir());
+    }
+
+    #[test]
+    fn subtitle_media_preparation_keeps_audio_and_reports_unsupported_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let audio = temp.path().join("口播.mp3");
+        fs::write(&audio, b"audio").unwrap();
+        let unsupported = temp.path().join("notes.txt");
+        fs::write(&unsupported, b"text").unwrap();
+
+        let prepared = prepare_subtitle_media(&[audio.clone(), unsupported.clone()]).unwrap();
+        assert_eq!(prepared.sources, vec![audio]);
+        assert!(prepared.staging.is_none());
+        assert_eq!(prepared.failures.len(), 1);
+        assert!(prepared.failures[0].contains("不支持的媒体格式"));
+
+        let error = prepare_subtitle_media(std::slice::from_ref(&unsupported)).unwrap_err();
+        assert!(error.contains("不支持的媒体格式"));
+        assert_eq!(
+            prepare_subtitle_media(&[]).unwrap_err(),
+            "未选择可导入的媒体"
+        );
+    }
+
+    #[test]
+    fn subtitle_media_preparation_extracts_the_first_audio_track() {
+        let Some(ffmpeg) = bgm_core::loudness::ffmpeg_path() else {
+            return;
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let video = temp.path().join("口播.mp4");
+        let Ok(status) = std::process::Command::new(&ffmpeg)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=16x16:d=1",
+                "-shortest",
+                "-c:v",
+                "mpeg4",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&video)
+            .status()
+        else {
+            return;
+        };
+        if !status.success() {
+            return;
+        }
+
+        let prepared = prepare_subtitle_media(std::slice::from_ref(&video)).unwrap();
+        assert!(prepared.failures.is_empty());
+        assert_eq!(prepared.sources.len(), 1);
+        assert!(prepared.staging.is_some());
+        let extracted = &prepared.sources[0];
+        assert_eq!(
+            extracted
+                .extension()
+                .and_then(|extension| extension.to_str()),
+            Some("m4a")
+        );
+        assert!(fs::metadata(extracted).unwrap().len() > 44);
     }
 }

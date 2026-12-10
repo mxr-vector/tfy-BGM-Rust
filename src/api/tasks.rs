@@ -73,6 +73,8 @@ pub struct AudioJob {
     pub model: String,
     pub target: Option<Target>,
     pub captions: bool,
+    /// 生成字幕时是否先做人声分离；关闭后直接识别原始音频。
+    pub separate: bool,
 }
 
 impl Job {
@@ -137,12 +139,34 @@ impl Operation {
                 .map(|key| key.trim())
                 .or_else(|| property("key"))
                 .ok_or_else(|| bad("key"))?;
+            let separate = if captions {
+                match body.get("separate") {
+                    None | Some(Value::Null) => true,
+                    Some(Value::Bool(value)) => *value,
+                    Some(_) => return Err(bad("separate")),
+                }
+            } else {
+                true
+            };
             let (model_field, target_field) = if captions {
                 ("separationModel", "separationTarget")
             } else {
                 ("model", "target")
             };
-            let model = property(model_field).ok_or_else(|| bad(model_field))?;
+            let model = if captions && !separate {
+                ""
+            } else {
+                property(model_field).ok_or_else(|| {
+                    if captions {
+                        (
+                            StatusCode::BAD_REQUEST,
+                            "缺少 separationModel：先通过 /v1/separation/models 选择人声模型，或传 separate=false 直接识别原始音频".to_owned(),
+                        )
+                    } else {
+                        bad(model_field)
+                    }
+                })?
+            };
             let target = match property(target_field) {
                 None => None,
                 Some("vocals") => Some(Target::Vocals),
@@ -152,8 +176,9 @@ impl Operation {
             Ok(Self::SubmitAudio(AudioJob {
                 key: key.into(),
                 model: model.into(),
-                target,
+                target: if separate { target } else { None },
                 captions,
+                separate,
             }))
         })())
     }
@@ -508,5 +533,58 @@ mod tests {
                 "loadable":false, "missing":[],
             })
         );
+    }
+
+    fn request(method: Method, path: &str, body: &str) -> Request {
+        Request {
+            method,
+            uri: path.parse().unwrap(),
+            headers: http::HeaderMap::new(),
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn subtitle_generation_accepts_direct_recognition_without_a_separation_model() {
+        let query = HashMap::new();
+        let parse = |body: &str| {
+            Operation::parse(
+                &request(Method::POST, "/v1/subtitles/generate", body),
+                &query,
+            )
+            .expect("字幕生成路径应被识别")
+        };
+
+        match parse(r#"{"key":"epic/track","separate":false}"#).unwrap() {
+            Operation::SubmitAudio(job) => {
+                assert!(job.captions);
+                assert!(!job.separate);
+                assert!(job.model.is_empty());
+                assert!(job.target.is_none());
+            }
+            _ => panic!("应提交音频任务"),
+        }
+
+        let missing = parse(r#"{"key":"epic/track"}"#)
+            .err()
+            .expect("缺少分离模型应报错");
+        assert_eq!(missing.0, StatusCode::BAD_REQUEST);
+        assert!(missing.1.contains("separate=false"), "{}", missing.1);
+
+        let invalid = parse(r#"{"key":"epic/track","separate":"no"}"#)
+            .err()
+            .expect("非法 separate 应报错");
+        assert_eq!(invalid.0, StatusCode::BAD_REQUEST);
+
+        match parse(r#"{"key":"epic/track","separationModel":"UVR","separationTarget":"vocals"}"#)
+            .unwrap()
+        {
+            Operation::SubmitAudio(job) => {
+                assert!(job.separate);
+                assert_eq!(job.model, "UVR");
+                assert!(matches!(job.target, Some(Target::Vocals)));
+            }
+            _ => panic!("应提交音频任务"),
+        }
     }
 }

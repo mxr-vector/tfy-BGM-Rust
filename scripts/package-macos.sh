@@ -67,6 +67,23 @@ if [[ -d "$repo/models/voices" ]]; then
         install -m 644 "$voice" "$resources/voices/${voice##*/}"
     done
 fi
+if [[ -d "$repo/models/sound-embedding" ]]; then
+    mkdir -p "$resources/sound-embedding"
+    cp -R "$repo/models/sound-embedding/." "$resources/sound-embedding/"
+else
+    printf '未找到内置声纹模型（models/sound-embedding），跨版本以声搜声将不可用。\n' >&2
+fi
+if [[ -d "$repo/assets/ort" ]]; then
+    mkdir -p "$resources/ort"
+    cp -R "$repo/assets/ort/." "$resources/ort/"
+    for library in "$resources"/ort/*/libonnxruntime.dylib; do
+        [[ -f "$library" ]] || continue
+        strip -x "$library"
+        codesign --force --sign - "$library"
+    done
+else
+    printf '未找到 ONNX Runtime（assets/ort），跨版本以声搜声将不可用。\n' >&2
+fi
 models="${TFY_SEPARATION_MODELS_DIR:-$repo/models}"
 for model in UVR-MDX-NET-Inst_HQ_3.onnx UVR-MDX-NET-Voc_FT.onnx sherpa-onnx-spleeter-2stems-int8.tar.bz2; do
     if [[ -s "$models/$model" ]]; then

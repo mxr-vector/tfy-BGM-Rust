@@ -1,6 +1,7 @@
 //! 文生语音模型进程、合成任务和离线 WAV 交付。
 
 mod cosyvoice;
+mod edge;
 mod engine;
 mod models;
 mod script;
@@ -16,16 +17,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 pub use cosyvoice::{
     prepare_runtime as prepare_cosyvoice_runtime, runtime_ready as cosyvoice_runtime_ready,
 };
+pub use edge::{DEFAULT_VOICE as DEFAULT_EDGE_VOICE, EdgeVoice, voices as edge_voices};
 pub use models::{Family, Model, install, remove, validate_source};
 pub use script::{Format, Segment, parse};
 pub use voices::{
-    BuiltinReference, DEFAULT_KOKORO_SPEAKER, KokoroVoice, VoiceCategory, builtin_voices_root,
-    kokoro_voice_label, kokoro_voices, list_builtin_voices, load_builtin_reference,
-    prepare_recorded_reference, valid_reference_text,
+    BuiltinReference, builtin_voices_root, list_builtin_voices, load_builtin_reference,
+    prepare_imported_reference, prepare_recorded_reference, valid_reference_text,
 };
 pub use wave::export;
 #[cfg(test)]
@@ -36,6 +38,7 @@ pub const WORKER_FLAG: &str = "--tts-worker";
 #[derive(Default)]
 pub struct Progress {
     cancelled: AtomicBool,
+    token: CancellationToken,
     pub received: AtomicU64,
     pub total: AtomicU64,
     text: Mutex<String>,
@@ -70,6 +73,12 @@ impl Progress {
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+        self.token.cancel();
+    }
+
+    /// 在线引擎用它中断正在进行的网络请求。
+    pub fn token(&self) -> &CancellationToken {
+        &self.token
     }
 
     pub fn ensure_running(&self) -> Result<(), String> {
@@ -91,13 +100,12 @@ pub struct Reference {
 struct Request {
     output: PathBuf,
     segments: Vec<Segment>,
-    speaker: i32,
     reference: Option<Reference>,
 }
 
 #[derive(Serialize, Deserialize)]
 enum Reply {
-    Ready { sample_rate: u32, speakers: i32 },
+    Ready { sample_rate: u32 },
     Working { current: usize, total: usize },
     Done { samples: usize, rate: u32 },
     Failed(String),
@@ -112,17 +120,26 @@ pub struct Output {
 enum LoadedBackend {
     Sherpa(Worker),
     CosyVoice(cosyvoice::Engine),
+    Edge(edge::Engine),
 }
 
 pub struct Session {
     backend: Mutex<LoadedBackend>,
     pub model: Model,
     pub rate: u32,
-    pub speakers: i32,
 }
 
 impl Session {
     pub fn load(model: Model, models_root: &Path, progress: &Progress) -> Result<Self, String> {
+        if model.online() {
+            let engine = edge::Engine::load()?;
+            let rate = engine.sample_rate();
+            return Ok(Self {
+                backend: Mutex::new(LoadedBackend::Edge(engine)),
+                model,
+                rate,
+            });
+        }
         let directory = model.dir(models_root);
         model.check(&directory)?;
         if model == Model::CosyVoice3 {
@@ -132,7 +149,6 @@ impl Session {
                 backend: Mutex::new(LoadedBackend::CosyVoice(engine)),
                 model,
                 rate,
-                speakers: 0,
             });
         }
 
@@ -149,14 +165,10 @@ impl Session {
             .arg(stage.path());
         let mut worker = Worker::start(command, stage)?;
         match worker.receive(progress, Duration::from_secs(5 * 60), false)? {
-            Reply::Ready {
-                sample_rate,
-                speakers,
-            } => Ok(Self {
+            Reply::Ready { sample_rate } => Ok(Self {
                 backend: Mutex::new(LoadedBackend::Sherpa(worker)),
                 model,
                 rate: sample_rate,
-                speakers,
             }),
             Reply::Failed(error) => Err(error),
             _ => Err("语音进程返回意外的加载状态".into()),
@@ -168,6 +180,7 @@ impl Session {
             Ok(mut backend) => match &mut *backend {
                 LoadedBackend::Sherpa(worker) => worker.alive(),
                 LoadedBackend::CosyVoice(engine) => engine.is_alive(),
+                LoadedBackend::Edge(engine) => engine.is_alive(),
             },
             Err(std::sync::TryLockError::WouldBlock) => true,
             Err(std::sync::TryLockError::Poisoned(_)) => false,
@@ -177,7 +190,7 @@ impl Session {
     pub fn synthesize(
         &self,
         segments: Vec<Segment>,
-        speaker: i32,
+        voice: Option<String>,
         reference: Option<Reference>,
         progress: &Progress,
     ) -> Result<Output, String> {
@@ -185,6 +198,7 @@ impl Session {
         let alive = match &mut *backend {
             LoadedBackend::Sherpa(worker) => worker.alive(),
             LoadedBackend::CosyVoice(engine) => engine.is_alive(),
+            LoadedBackend::Edge(engine) => engine.is_alive(),
         };
         if !alive {
             return Err("语音模型进程已退出，请重新加载".into());
@@ -199,11 +213,35 @@ impl Session {
         let request = Request {
             output: file.to_path_buf(),
             segments,
-            speaker,
             reference,
         };
 
         match &mut *backend {
+            LoadedBackend::Edge(engine) => {
+                let voice = edge::validate_voice(voice.as_deref().unwrap_or_default())?;
+                let status = |current, total| {
+                    progress.ensure_running()?;
+                    progress.set(if current <= total {
+                        format!("Edge 在线合成 {current} / {total}")
+                    } else {
+                        "正在归一化并输出 WAV".into()
+                    });
+                    Ok(())
+                };
+                let samples = render_script(
+                    &request,
+                    self.rate,
+                    status,
+                    |text, speed| engine.generate(text, &voice, speed, progress.token()),
+                    true,
+                )?;
+                progress.ensure_running()?;
+                Ok(Output {
+                    file,
+                    rate: self.rate,
+                    duration: Duration::from_secs_f64(samples as f64 / f64::from(self.rate)),
+                })
+            }
             LoadedBackend::CosyVoice(engine) => {
                 let reference = request
                     .reference
@@ -369,7 +407,6 @@ pub fn run_worker() -> Result<(), String> {
     script::Timeline::new(engine.rate)?;
     respond(Reply::Ready {
         sample_rate: engine.rate,
-        speakers: engine.speakers,
     })?;
     for line in io::stdin().lock().lines() {
         if line.map_err(|error| error.to_string())?.trim() != "generate" {
@@ -414,7 +451,7 @@ fn generate(
         &request,
         engine.rate,
         |current, total| respond(Reply::Working { current, total }),
-        |text, speed| engine.synthesize(text, request.speaker, speed, reference),
+        |text, speed| engine.synthesize(text, speed, reference),
         true,
     )?;
     Ok(Reply::Done {
@@ -481,7 +518,6 @@ mod tests {
         let request = Request {
             output: directory.path().join("speech.wav"),
             segments: parse(Format::Txt, "第一段。\n\n第二段。").unwrap(),
-            speaker: DEFAULT_KOKORO_SPEAKER,
             reference: None,
         };
         let rate = 24_000;
@@ -514,5 +550,49 @@ mod tests {
                 .unwrap_err()
                 .contains("参考音频超过 15 秒")
         );
+    }
+
+    /// 联网验收：Edge 在线引擎走完整会话路径，输出 24 kHz 归一化 WAV。
+    #[test]
+    #[ignore = "需要联网访问 Edge 朗读服务"]
+    fn edge_session_synthesizes_a_normalized_wav() {
+        let progress = Progress::default();
+        let session = Session::load(Model::Edge, Path::new(""), &progress).unwrap();
+        assert_eq!(session.rate, 24_000);
+        let output = session
+            .synthesize(
+                parse(Format::Txt, "这是一次在线会话验收。").unwrap(),
+                Some(DEFAULT_EDGE_VOICE.to_owned()),
+                None,
+                &progress,
+            )
+            .unwrap();
+        assert_eq!(output.rate, 24_000);
+        assert!(output.duration >= Duration::from_secs(1));
+        let frames = (output.duration.as_secs_f64() * f64::from(output.rate)).round() as usize;
+        let samples =
+            wave::read_generated(&output.file, output.rate, frames + output.rate as usize).unwrap();
+        assert!(
+            samples.iter().any(|sample| sample.abs() > 0.01),
+            "输出接近静音"
+        );
+    }
+
+    /// 联网验收：未选择音色时在线引擎直接报错，不产生结果。
+    #[test]
+    #[ignore = "需要联网访问 Edge 朗读服务"]
+    fn edge_session_requires_a_voice() {
+        let progress = Progress::default();
+        let session = Session::load(Model::Edge, Path::new(""), &progress).unwrap();
+        let error = match session.synthesize(
+            parse(Format::Txt, "这是一次在线会话验收。").unwrap(),
+            None,
+            None,
+            &progress,
+        ) {
+            Ok(_) => panic!("未选择音色时不应产生结果"),
+            Err(error) => error,
+        };
+        assert!(error.contains("请选择 Edge 朗读音色"), "{error}");
     }
 }

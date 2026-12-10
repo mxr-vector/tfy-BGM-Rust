@@ -1,4 +1,4 @@
-//! Kokoro 103 音色清单、内置参考音色、录音规范化与音频后处理。
+//! 内置参考音色、录音与导入音频的规范化，以及合成音频后处理。
 
 use std::collections::HashMap;
 use std::fs;
@@ -15,6 +15,8 @@ const MIN_REFERENCE_SAMPLES: usize = 48_000;
 const MIN_RECORDED_REFERENCE_SAMPLES: usize = 80_000;
 const MAX_REFERENCE_SAMPLES: usize = 240_000;
 const MAX_REFERENCE_BYTES: usize = 500_000;
+/// 导入的参考音频体积上限。
+const MAX_IMPORT_BYTES: u64 = 25 * 1024 * 1024;
 const EDGE_FADE_MS: u32 = 5;
 const EDGE_PAD_MS: u32 = 12;
 
@@ -26,87 +28,6 @@ const OUTPUT_PRESET: ExportPreset = ExportPreset {
     true_peak: -1.5,
     loudness_range: 7.0,
 };
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum VoiceCategory {
-    All,
-    ZhFemale,
-    ZhMale,
-    English,
-}
-
-impl VoiceCategory {
-    pub const ALL: [Self; 4] = [Self::All, Self::ZhFemale, Self::ZhMale, Self::English];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "全部",
-            Self::ZhFemale => "中文女声",
-            Self::ZhMale => "中文男声",
-            Self::English => "英语",
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct KokoroVoice {
-    pub id: i32,
-    pub code: &'static str,
-    pub category: VoiceCategory,
-}
-
-const KOKORO_CODES: [&str; 103] = [
-    "af_maple", "af_sol", "bf_vale", "zf_001", "zf_002", "zf_003", "zf_004", "zf_005", "zf_006",
-    "zf_007", "zf_008", "zf_017", "zf_018", "zf_019", "zf_021", "zf_022", "zf_023", "zf_024",
-    "zf_026", "zf_027", "zf_028", "zf_032", "zf_036", "zf_038", "zf_039", "zf_040", "zf_042",
-    "zf_043", "zf_044", "zf_046", "zf_047", "zf_048", "zf_049", "zf_051", "zf_059", "zf_060",
-    "zf_067", "zf_070", "zf_071", "zf_072", "zf_073", "zf_074", "zf_075", "zf_076", "zf_077",
-    "zf_078", "zf_079", "zf_083", "zf_084", "zf_085", "zf_086", "zf_087", "zf_088", "zf_090",
-    "zf_092", "zf_093", "zf_094", "zf_099", "zm_009", "zm_010", "zm_011", "zm_012", "zm_013",
-    "zm_014", "zm_015", "zm_016", "zm_020", "zm_025", "zm_029", "zm_030", "zm_031", "zm_033",
-    "zm_034", "zm_035", "zm_037", "zm_041", "zm_045", "zm_050", "zm_052", "zm_053", "zm_054",
-    "zm_055", "zm_056", "zm_057", "zm_058", "zm_061", "zm_062", "zm_063", "zm_064", "zm_065",
-    "zm_066", "zm_068", "zm_069", "zm_080", "zm_081", "zm_082", "zm_089", "zm_091", "zm_095",
-    "zm_096", "zm_097", "zm_098", "zm_100",
-];
-
-pub fn kokoro_voices() -> Vec<KokoroVoice> {
-    KOKORO_CODES
-        .iter()
-        .enumerate()
-        .map(|(index, &code)| {
-            let category = if code.starts_with("zf_") {
-                VoiceCategory::ZhFemale
-            } else if code.starts_with("zm_") {
-                VoiceCategory::ZhMale
-            } else {
-                VoiceCategory::English
-            };
-            KokoroVoice {
-                id: index as i32,
-                code,
-                category,
-            }
-        })
-        .collect()
-}
-
-pub const DEFAULT_KOKORO_SPEAKER: i32 = 3;
-
-pub fn kokoro_voice_label(voice: KokoroVoice) -> String {
-    match voice.code {
-        "af_maple" => "美式英语 · Maple".into(),
-        "af_sol" => "美式英语 · Sol".into(),
-        "bf_vale" => "英式英语 · Vale".into(),
-        code if code.starts_with("zf_") => {
-            format!("中文女声 · {}", code.trim_start_matches("zf_"))
-        }
-        code if code.starts_with("zm_") => {
-            format!("中文男声 · {}", code.trim_start_matches("zm_"))
-        }
-        code => code.to_owned(),
-    }
-}
 
 pub struct BuiltinReference {
     pub file: tempfile::TempPath,
@@ -197,6 +118,48 @@ pub fn prepare_recorded_reference(rate: u32, mono: &[f32]) -> Result<tempfile::T
         .map_err(|error| error.to_string())?;
     wave::write(raw.path(), rate, mono, false)?;
     normalize_reference_file(raw.path(), Some(15.1), MIN_RECORDED_REFERENCE_SAMPLES)
+}
+
+/// 把导入的音频文件规范化为 16 kHz 单声道参考音色，逐字稿由用户补填。
+pub fn prepare_imported_reference(source: &Path) -> Result<tempfile::TempPath, String> {
+    let size = fs::metadata(source)
+        .map_err(|error| format!("无法读取音频文件：{error}"))?
+        .len();
+    if size > MAX_IMPORT_BYTES {
+        return Err("参考音频文件不能超过 25 MB".into());
+    }
+    let Some(ffmpeg) = ffmpeg_path() else {
+        return Err("未检测到 ffmpeg，无法解码导入的音频文件".into());
+    };
+    let target = tempfile::Builder::new()
+        .prefix("tfy-voice-ref-")
+        .suffix(".wav")
+        .tempfile()
+        .map_err(|error| error.to_string())?
+        .into_temp_path();
+    convert(
+        &ffmpeg,
+        source,
+        &target,
+        Some("loudnorm=I=-20:TP=-1.5:LRA=11"),
+        Some("15.1"),
+        REFERENCE_RATE,
+    )
+    .map_err(|_| "无法解码该音频文件，请换用 wav / mp3 / flac / ogg".to_owned())?;
+    let (rate, samples) = wave::reference(&target)
+        .map_err(|_| "无法解码该音频文件，请换用 wav / mp3 / flac / ogg".to_owned())?;
+    if rate != REFERENCE_RATE
+        || !(MIN_RECORDED_REFERENCE_SAMPLES..=MAX_REFERENCE_SAMPLES).contains(&samples.len())
+    {
+        return Err("音频时长必须在 5 到 15 秒之间".into());
+    }
+    let peak = samples
+        .iter()
+        .fold(0.0_f32, |peak, &value| peak.max(value.abs()));
+    if peak < 0.001 {
+        return Err("参考音频中没有可用声音".into());
+    }
+    Ok(target)
 }
 
 pub fn valid_reference_text(text: &str) -> bool {
@@ -520,15 +483,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kokoro_voice_catalog_covers_all_103_speakers() {
-        let voices = kokoro_voices();
-        assert_eq!(voices.len(), 103);
-        assert_eq!(voices[0].code, "af_maple");
-        assert_eq!(voices[DEFAULT_KOKORO_SPEAKER as usize].code, "zf_001");
-        assert_eq!(voices[102].code, "zm_100");
-    }
-
-    #[test]
     fn bundled_references_all_have_transcripts_and_fit_window() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("models/voices");
         let files = list_builtin_voices(&root).unwrap();
@@ -573,5 +527,54 @@ mod tests {
         assert!(polished.len() < samples.len());
         assert_eq!(polished[0], 0.0);
         assert_eq!(*polished.last().unwrap(), 0.0);
+    }
+
+    #[test]
+    fn imported_reference_is_normalized_to_sixteen_kilohertz_mono() {
+        if ffmpeg_path().is_none() {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("import.wav");
+        let samples: Vec<_> = (0..48_000 * 6)
+            .map(|i| (i as f32 * 0.11).sin() * 0.2)
+            .collect();
+        wave::write(&source, 48_000, &samples, false).unwrap();
+        let imported = prepare_imported_reference(&source).unwrap();
+        let (rate, normalized) = wave::reference(&imported).unwrap();
+        assert_eq!(rate, REFERENCE_RATE);
+        assert!(normalized.len() >= MIN_RECORDED_REFERENCE_SAMPLES);
+    }
+
+    #[test]
+    fn imported_reference_rejects_short_undecodable_and_oversized_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let oversized = temp.path().join("oversized.wav");
+        fs::File::create(&oversized)
+            .unwrap()
+            .set_len(MAX_IMPORT_BYTES + 1)
+            .unwrap();
+        assert_eq!(
+            prepare_imported_reference(&oversized).unwrap_err(),
+            "参考音频文件不能超过 25 MB"
+        );
+        if ffmpeg_path().is_none() {
+            return;
+        }
+        let short = temp.path().join("short.wav");
+        let samples: Vec<_> = (0..48_000 * 2)
+            .map(|i| (i as f32 * 0.11).sin() * 0.2)
+            .collect();
+        wave::write(&short, 48_000, &samples, false).unwrap();
+        assert_eq!(
+            prepare_imported_reference(&short).unwrap_err(),
+            "音频时长必须在 5 到 15 秒之间"
+        );
+        let broken = temp.path().join("broken.mp3");
+        fs::write(&broken, b"not audio").unwrap();
+        assert_eq!(
+            prepare_imported_reference(&broken).unwrap_err(),
+            "无法解码该音频文件，请换用 wav / mp3 / flac / ogg"
+        );
     }
 }

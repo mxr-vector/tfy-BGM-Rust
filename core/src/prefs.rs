@@ -46,10 +46,10 @@ pub const DEFAULT_ASR_DOWNLOAD_URL: &str =
 /// CosyVoice3 ONNX 模型默认下载仓库。
 pub const DEFAULT_TTS_DOWNLOAD_URL: &str =
     "https://www.modelscope.cn/models/zhangluoyang/cosyvoice3-onnx/files";
-/// Kokoro / ZipVoice 默认浏览页；仅用于「访问下载源」，不能拼接文件名下载。
+/// ZipVoice 默认浏览页；仅用于「访问下载源」，不能拼接文件名下载。
 pub const DEFAULT_TTS_RELEASE_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models";
-/// Kokoro / ZipVoice 默认下载基址；自定义镜像需保持同样的「目录 + 文件名」结构。
+/// ZipVoice 默认下载基址；自定义镜像需保持同样的「目录 + 文件名」结构。
 pub const DEFAULT_TTS_MIRROR_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models";
 /// CUDA 环境安装默认使用的 PyPI 镜像源（清华）。
@@ -59,12 +59,9 @@ pub const DEFAULT_CUDA_PYTORCH_MIRROR: &str = "https://mirrors.nju.edu.cn/pytorc
 /// CosyVoice3 的稳定模型 id，与运行时 `tts_models::SPECS` 保持一致。
 pub const TTS_COSYVOICE_MODEL_ID: &str = "cosyvoice3-0.5b-2512";
 /// 走 sherpa-onnx release（压缩包 + 平铺镜像）的 TTS 模型 id。
-pub const TTS_SHERPA_MODEL_IDS: [&str; 4] = [
-    "kokoro-int8",
-    "kokoro-fp32",
-    "zipvoice-int8",
-    "zipvoice-fp32",
-];
+pub const TTS_SHERPA_MODEL_IDS: [&str; 2] = ["zipvoice-int8", "zipvoice-fp32"];
+/// 免下载的在线朗读引擎 id：走 Microsoft Edge Read Aloud，不占用模型目录。
+pub const TTS_EDGE_MODEL_ID: &str = "edge-tts";
 
 /// 界面壁纸允许的扩展名（图片优先，MP4 作为动态壁纸）。
 pub const WALLPAPER_EXTENSIONS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "mp4"];
@@ -270,6 +267,8 @@ pub struct Prefs {
     pub desktop_lyrics_enabled: bool,
     /// 字幕预览偏好格式：`srt` 或 `lrc`。
     pub subtitle_format: String,
+    /// 生成字幕时是否先做人声分离；关闭后直接识别原始音频（适合口播 / 语音）。
+    pub subtitle_separation_enabled: bool,
 
     // ---- 平台特有（仅对应平台读取）----
     /// Windows：系统媒体传输控制（SMTC）。
@@ -318,6 +317,7 @@ impl Default for Prefs {
             separation_model: None,
             desktop_lyrics_enabled: false,
             subtitle_format: "srt".to_owned(),
+            subtitle_separation_enabled: true,
             smtc: false,
             spatial_audio: false,
             audio_enhancement: true,
@@ -996,11 +996,11 @@ mod tests {
         assert_eq!(invalid.asr_download_url, DEFAULT_ASR_DOWNLOAD_URL);
         let mut sources = BTreeMap::new();
         sources.insert(
-            "kokoro-int8".into(),
+            "zipvoice-int8".into(),
             " https://mirror.example.com/tts/ ".into(),
         );
         sources.insert("../bad".into(), "https://mirror.example.com/x".into());
-        sources.insert("zipvoice-int8".into(), "file:///tmp".into());
+        sources.insert("zipvoice-fp32".into(), "file:///tmp".into());
         sources.insert(
             TTS_COSYVOICE_MODEL_ID.into(),
             "https://www.modelscope.cn/models/owner/repo/files?x=1".into(),
@@ -1014,7 +1014,7 @@ mod tests {
         assert_eq!(
             normalized
                 .tts_download_urls
-                .get("kokoro-int8")
+                .get("zipvoice-int8")
                 .map(String::as_str),
             Some("https://mirror.example.com/tts")
         );
@@ -1066,6 +1066,7 @@ mod tests {
         let prefs = Prefs::default();
         assert!(!prefs.desktop_lyrics_enabled);
         assert_eq!(prefs.subtitle_format, "srt");
+        assert!(prefs.subtitle_separation_enabled);
 
         // 偏好格式只保留 srt / lrc，其它值回退 srt。
         for (input, expected) in [(" LRC ", "lrc"), ("srt", "srt"), ("vtt", "srt")] {
@@ -1085,6 +1086,7 @@ mod tests {
         let prefs = Prefs {
             desktop_lyrics_enabled: true,
             subtitle_format: "lrc".into(),
+            subtitle_separation_enabled: false,
             ..Prefs::default()
         };
         prefs.save(&path).unwrap();
@@ -1092,6 +1094,7 @@ mod tests {
         assert!(warning.is_none());
         assert!(loaded.desktop_lyrics_enabled);
         assert_eq!(loaded.subtitle_format, "lrc");
+        assert!(!loaded.subtitle_separation_enabled);
     }
 
     #[test]
@@ -1105,6 +1108,7 @@ mod tests {
         assert!(!prefs.smtc);
         assert!(!prefs.spatial_audio);
         assert!(!prefs.mpris2);
+        assert!(prefs.subtitle_separation_enabled);
         assert_eq!(prefs.ui_font, DEFAULT_UI_FONT);
     }
 

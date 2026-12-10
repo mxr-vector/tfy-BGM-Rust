@@ -17,6 +17,7 @@ mod playback_queue;
 mod playlist_migration;
 mod scheduler;
 mod settings;
+mod sound_embedding;
 mod text_input;
 mod view;
 mod wallpaper;

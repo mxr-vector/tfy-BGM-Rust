@@ -9,8 +9,8 @@ use gpui::ScrollHandle;
 
 use crate::audio::AudioPreview;
 use crate::library::tts::{
-    self, BuiltinReference, DEFAULT_KOKORO_SPEAKER, Family, Format, KokoroVoice, Model, Output,
-    Progress, Reference, Segment, Session, VoiceCategory,
+    self, BuiltinReference, DEFAULT_EDGE_VOICE, EdgeVoice, Family, Format, Model, Output, Progress,
+    Reference, Segment, Session,
 };
 use crate::microphone::Recording;
 
@@ -30,7 +30,48 @@ enum DeliveryAction {
     Generate,
 }
 
-const RECORDING_PROMPT: &str = "心之所向，素履所往，生如逆旅，一苇以航。";
+const RECORDING_PROMPT: &str = "心之所向，素履以往，生如逆旅，一苇以航。";
+
+/// 常用语言的中文名；未列出的语言直接显示代码。
+fn locale_label(locale: &str) -> &str {
+    match locale {
+        "zh-CN" => "普通话",
+        "zh-HK" => "粤语（中国香港）",
+        "zh-TW" => "中国台湾",
+        "zh-MO" => "中国澳门",
+        "en-US" => "英语（美国）",
+        "en-GB" => "英语（英国）",
+        "en-AU" => "英语（澳大利亚）",
+        "ja-JP" => "日语",
+        "ko-KR" => "韩语",
+        "fr-FR" => "法语",
+        "de-DE" => "德语",
+        "es-ES" => "西班牙语",
+        "ru-RU" => "俄语",
+        "pt-BR" => "葡萄牙语（巴西）",
+        "it-IT" => "意大利语",
+        other => other,
+    }
+}
+
+/// 在线音色标签：短名 · 语言 · 性别。
+fn edge_voice_label(voice: &EdgeVoice) -> String {
+    let prefix = voice.name.split('-').take(2).collect::<Vec<_>>().join("-");
+    let short = voice
+        .name
+        .strip_prefix(&format!("{prefix}-"))
+        .unwrap_or(&voice.name);
+    let gender = match voice.gender.as_str() {
+        "Female" => "女",
+        "Male" => "男",
+        _ => "",
+    };
+    [short, locale_label(&voice.locale), gender]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
 
 enum Completion {
     ModelFiles,
@@ -41,6 +82,7 @@ enum Completion {
         revision: u64,
     },
     RecordedReference(tempfile::TempPath),
+    ImportedReference(tempfile::TempPath),
     BuiltinReference {
         voice: String,
         reference: BuiltinReference,
@@ -70,12 +112,14 @@ pub(super) struct SpeechTools {
     output_revision: u64,
     observed_reference_text: String,
     editing: bool,
-    kokoro_voices: Vec<KokoroVoice>,
-    voice_category: VoiceCategory,
+    edge_voices: Vec<EdgeVoice>,
+    edge_voice: String,
+    edge_loading: bool,
+    edge_error: Option<String>,
     voice_filter: Entity<TextField>,
-    speaker: i32,
     session: Option<Arc<Session>>,
-    use_mic_reference: bool,
+    use_custom_reference: bool,
+    reference_from_file: bool,
     builtin_voices: Vec<String>,
     builtin_voice: String,
     builtin_reference: Option<BuiltinReference>,
@@ -102,8 +146,9 @@ impl SpeechTools {
     pub(super) fn new(library: &Library, cx: &mut Context<Workspace>) -> Self {
         let models_root = library.asr_model_preferences().root();
         let model = Model::default();
-        let voice_filter = cx.new(|cx| TextField::new(cx, "搜索说话人编号或名称"));
-        let reference_text = cx.new(|cx| TextField::new(cx, "输入与录音完全对应的逐字稿"));
+        let voice_filter = cx.new(|cx| TextField::new(cx, "搜索音色、语言或性别"));
+        let reference_text =
+            cx.new(|cx| TextField::new(cx, "请输入这段音频中实际说出的文字，需与音频逐字对应"));
         let _observe_voice_filter = cx.observe(&voice_filter, |this, _, cx| {
             this.speech_tools.voice_count = 18;
             cx.notify();
@@ -143,12 +188,14 @@ impl SpeechTools {
             output_revision: 0,
             observed_reference_text: String::new(),
             editing: false,
-            kokoro_voices: tts::kokoro_voices(),
-            voice_category: VoiceCategory::All,
+            edge_voices: Vec::new(),
+            edge_voice: String::new(),
+            edge_loading: false,
+            edge_error: None,
             voice_filter,
-            speaker: DEFAULT_KOKORO_SPEAKER,
             session: None,
-            use_mic_reference: false,
+            use_custom_reference: false,
+            reference_from_file: false,
             builtin_voices,
             builtin_voice,
             builtin_reference: None,
@@ -245,7 +292,7 @@ impl Workspace {
         if page {
             self.speech_tools.sync_root(&self.library);
             if self.speech_tools.model.uses_reference()
-                && !self.speech_tools.use_mic_reference
+                && !self.speech_tools.use_custom_reference
                 && self.speech_tools.builtin_reference.is_none()
                 && self.speech_tools.builtin_error.is_none()
                 && !self.speech_tools.loading_builtin
@@ -253,6 +300,14 @@ impl Workspace {
                 && self.speech_tools.job.is_none()
             {
                 self.load_selected_builtin_voice(cx);
+            }
+            if self.speech_tools.model.online()
+                && self.speech_tools.edge_voices.is_empty()
+                && self.speech_tools.edge_error.is_none()
+                && !self.speech_tools.edge_loading
+                && self.speech_tools.job.is_none()
+            {
+                self.load_edge_voices(cx);
             }
         }
         let state = &mut self.speech_tools;
@@ -349,6 +404,49 @@ impl Workspace {
         .detach();
     }
 
+    fn load_edge_voices(&mut self, cx: &mut Context<Self>) {
+        if self.speech_tools.edge_loading {
+            return;
+        }
+        self.speech_tools.edge_loading = true;
+        self.speech_tools.edge_error = None;
+        let task = cx
+            .background_executor()
+            .spawn(async move { tts::edge_voices() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                let state = &mut this.speech_tools;
+                state.edge_loading = false;
+                match result {
+                    Ok(voices) => {
+                        state.edge_voices = voices;
+                        if !state
+                            .edge_voices
+                            .iter()
+                            .any(|voice| voice.name == state.edge_voice)
+                        {
+                            state.edge_voice = state
+                                .edge_voices
+                                .iter()
+                                .find(|voice| voice.name == DEFAULT_EDGE_VOICE)
+                                .or_else(|| state.edge_voices.first())
+                                .map(|voice| voice.name.clone())
+                                .unwrap_or_default();
+                        }
+                    }
+                    Err(error) => {
+                        state.edge_error = Some(format!("读取 Edge 在线音色失败：{error}"))
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn start_speech_job(
         &mut self,
         cx: &mut Context<Self>,
@@ -401,11 +499,23 @@ impl Workspace {
                     Ok(Completion::RecordedReference(path)) => {
                         state.input_changed();
                         state.recorded_reference = Some(path);
-                        state.use_mic_reference = true;
+                        state.use_custom_reference = true;
+                        state.reference_from_file = false;
                         state
                             .reference_text
                             .update(cx, |field, cx| field.set_text("", cx));
                         state.status = Some("参考录音已就绪，请填写对应逐字稿".into());
+                    }
+                    Ok(Completion::ImportedReference(path)) => {
+                        state.input_changed();
+                        state.recorded_reference = Some(path);
+                        state.use_custom_reference = true;
+                        state.reference_from_file = true;
+                        state
+                            .reference_text
+                            .update(cx, |field, cx| field.set_text("", cx));
+                        state.status =
+                            Some("已转为 16 kHz 单声道，请补全这段音频对应的文字".into());
                     }
                     Ok(Completion::BuiltinReference { .. }) => {}
                     Err(error) => state.status = Some(error),
@@ -505,6 +615,32 @@ impl Workspace {
         .detach();
     }
 
+    fn choose_speech_reference(&mut self, cx: &mut Context<Self>) {
+        let selection = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("导入 5–15 秒参考音频".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = selection.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                this.start_speech_job(cx, "正在规范化导入的参考音频", move |_| {
+                    let path = tts::prepare_imported_reference(&path)?;
+                    Ok(Completion::ImportedReference(path))
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn set_speech_source(&mut self, restore: bool, cx: &mut Context<Self>) {
         let key = self.speech_tools.model.key();
         let model = self.speech_tools.model;
@@ -559,16 +695,26 @@ impl Workspace {
 
     fn speech_reference_blocker<'a>(&'a self, cx: &App) -> Option<&'a str> {
         let state = &self.speech_tools;
+        if state.model.online() {
+            if state.edge_loading && state.edge_voices.is_empty() {
+                return Some("正在获取在线音色…");
+            }
+            return state.edge_voice.is_empty().then_some("请选择在线朗读音色");
+        }
         if !state.model.uses_reference() {
             return None;
         }
-        if state.use_mic_reference {
+        if state.use_custom_reference {
             if state.recorded_reference.is_none() {
-                return Some("请先录制 5–15 秒参考音色");
+                return Some("请先录制或导入 5–15 秒参考音色");
             }
             let text = state.reference_text.read(cx).text().trim();
             if !tts::valid_reference_text(text) {
-                return Some("请填写与参考录音完全对应的逐字稿");
+                return Some(if state.reference_from_file {
+                    "请填写导入音频中实际说出的文字"
+                } else {
+                    "请填写与参考录音完全对应的逐字稿"
+                });
             }
             return None;
         }
@@ -605,9 +751,9 @@ impl Workspace {
         let Some(Ok(script)) = &state.script else {
             return;
         };
-        let speaker = state.speaker;
+        let voice = state.model.online().then(|| state.edge_voice.clone());
         let reference = if model.uses_reference() {
-            if state.use_mic_reference {
+            if state.use_custom_reference {
                 let path = state.recorded_reference.as_ref().map(|p| p.to_path_buf());
                 let text = state.reference_text.read(cx).text().trim().to_owned();
                 path.map(|path| Reference { path, text })
@@ -637,7 +783,7 @@ impl Workspace {
                     }
                 };
             let output = session
-                .synthesize(script, speaker, reference, progress)
+                .synthesize(script, voice, reference, progress)
                 .map_err(|error| format!("生成语音失败：{error}"))?;
             Ok(Completion::Generated {
                 output,
@@ -792,7 +938,9 @@ impl Workspace {
         let variants = Model::by_family(family)
             .into_iter()
             .map(|candidate| {
-                let label = if candidate.recommended() {
+                let label = if candidate.online() {
+                    format!("{} · 免下载", candidate.label())
+                } else if candidate.recommended() {
                     format!(
                         "{} · {:.0} MB · 推荐",
                         candidate.label(),
@@ -829,13 +977,18 @@ impl Workspace {
         let state = &self.speech_tools;
         let model_ready = state.model_check.is_ok();
         let show_runtime = state.model == Model::CosyVoice3;
-        let show_sherpa_runtime = !show_runtime;
+        let show_sherpa_runtime = !show_runtime && !state.model.online();
         let sherpa_ready = state.sherpa_runtime_ready;
         let sherpa_install = self.sherpa_install_status();
         let runtime_ready = state.cosyvoice_runtime_ready;
         let source_open = state.source_open;
         let source_field = state.source.clone();
         let (model_badge, model_badge_accent, model_status) = match &state.model_check {
+            Ok(()) if model.online() => (
+                "在线".into(),
+                true,
+                "调用 Microsoft Edge 在线朗读，无需下载模型，联网即可合成。".into(),
+            ),
             Ok(()) if loaded => (
                 format!(
                     "CPU · {} Hz",
@@ -866,6 +1019,12 @@ impl Workspace {
                 model_badge_accent,
             ))
             .child(div().flex().gap_2().children(family_tabs))
+            .when(model.online(), |panel| {
+                panel.child(tool_message(
+                    "Edge 朗读由 Microsoft 在线服务合成，音色覆盖多语言、无需下载模型；合成文本会发送到在线服务。"
+                        .into(),
+                ))
+            })
             .when(show_runtime, |panel| {
                 panel.child(tool_message(if runtime_ready {
                     "CosyVoice3 本地运行环境已就绪".into()
@@ -992,15 +1151,17 @@ impl Workspace {
                                     cx.notify();
                                 },
                             ))
-                            .child(self.tiny_button(
-                                "下载源",
-                                "toggle-tts-source",
-                                cx,
-                                |this, _, cx| {
-                                    this.speech_tools.source_open = !this.speech_tools.source_open;
-                                    cx.notify();
-                                },
-                            ))
+                            .when(!model.online(), |row| {
+                                row.child(self.tiny_button(
+                                    "下载源",
+                                    "toggle-tts-source",
+                                    cx,
+                                    |this, _, cx| {
+                                        this.speech_tools.source_open = !this.speech_tools.source_open;
+                                        cx.notify();
+                                    },
+                                ))
+                            })
                             .when(!loaded && model_exists, |row| {
                                 row.child(self.tiny_button(
                                     "移除文件",
@@ -1010,7 +1171,7 @@ impl Workspace {
                                 ))
                             }),
                     )
-                    .when(source_open, |panel| {
+                    .when(source_open && !model.online(), |panel| {
                         panel.child(
                             div()
                                 .flex()
@@ -1260,23 +1421,22 @@ impl Workspace {
         let models_open = state.models_open;
         let model = state.model;
         let sherpa_runtime_ready = state.sherpa_runtime_ready;
-        let voice_name = if model.uses_reference() {
-            if state.use_mic_reference {
-                "麦克风录音".into()
-            } else if state.builtin_voice.is_empty() {
-                "选择参考音色".into()
+        let voice_name = if model.online() {
+            if state.edge_voice.is_empty() {
+                "选择在线音色".into()
             } else {
-                state.builtin_voice.trim_end_matches(".wav").to_owned()
+                state.edge_voice.clone()
             }
+        } else if state.use_custom_reference {
+            if state.reference_from_file {
+                "导入音频".into()
+            } else {
+                "麦克风录音".into()
+            }
+        } else if state.builtin_voice.is_empty() {
+            "选择参考音色".into()
         } else {
-            state
-                .kokoro_voices
-                .iter()
-                .find(|voice| voice.id == state.speaker)
-                .map_or_else(
-                    || "默认音色".into(),
-                    |voice| tts::kokoro_voice_label(*voice),
-                )
+            state.builtin_voice.trim_end_matches(".wav").to_owned()
         };
         let voice = tool_panel().child(
             div()
@@ -1358,23 +1518,36 @@ impl Workspace {
                                         },
                                     ))
                                     .child(div().text_xs().text_color(theme_color(MUTED)).child(
-                                        if model != Model::CosyVoice3 && !sherpa_runtime_ready {
+                                        if model.online() {
+                                            format!("{} · 在线", model.label())
+                                        } else if model != Model::CosyVoice3
+                                            && !sherpa_runtime_ready
+                                        {
                                             format!("{} · 未安装推理库", model.label())
                                         } else {
                                             model.label().to_owned()
                                         },
                                     )),
                             )
-                            .when(model != Model::CosyVoice3 && !sherpa_runtime_ready, |row| {
-                                row.child(self.tiny_button(
-                                    "打开模型设置",
-                                    "speech-card-open-settings",
-                                    cx,
-                                    |this, window, cx| {
-                                        this.open_settings_page(SettingsPage::Models, window, cx);
-                                    },
-                                ))
-                            }),
+                            .when(
+                                !model.online()
+                                    && model != Model::CosyVoice3
+                                    && !sherpa_runtime_ready,
+                                |row| {
+                                    row.child(self.tiny_button(
+                                        "打开模型设置",
+                                        "speech-card-open-settings",
+                                        cx,
+                                        |this, window, cx| {
+                                            this.open_settings_page(
+                                                SettingsPage::Models,
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    ))
+                                },
+                            ),
                     )
                     .children(models),
             )
@@ -1394,7 +1567,7 @@ impl Workspace {
         let stop_other_preview = previewing && output.is_none();
         let model_exists = state.model_exists;
         let model = state.model;
-        let uses_sherpa = model != Model::CosyVoice3;
+        let uses_sherpa = !model.online() && model != Model::CosyVoice3;
         let sherpa_missing = uses_sherpa && !state.sherpa_runtime_ready;
         let runtime_package_mb = crate::library::sherpa::current_package()
             .map_or(9.0, |pkg| pkg.size_bytes as f64 / 1_000_000.0);
@@ -1456,7 +1629,11 @@ impl Workspace {
             ))
         } else if let Some(hint) = self.speech_reference_blocker(cx) {
             Some((
-                "设置参考音色",
+                if model.online() {
+                    "选择在线音色"
+                } else {
+                    "设置参考音色"
+                },
                 "music",
                 hint.into(),
                 DeliveryAction::ChooseVoice,
@@ -1465,7 +1642,11 @@ impl Workspace {
             Some((
                 "生成语音",
                 "audio-lines",
-                "生成后可试听并保存 WAV。".into(),
+                if model.online() {
+                    "通过 Edge 在线服务合成，可试听并导出 WAV。".into()
+                } else {
+                    "生成后可试听并保存 WAV。".into()
+                },
                 DeliveryAction::Generate,
             ))
         };
@@ -1688,13 +1869,7 @@ impl Workspace {
 
     fn speech_voice_panel(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let state = &self.speech_tools;
-        if !state.model.uses_reference() {
-            let selected = state.speaker;
-            let available = state
-                .session
-                .as_ref()
-                .map_or(i32::MAX, |session| session.speakers);
-            let category = state.voice_category;
+        if state.model.online() {
             let query = state
                 .voice_filter
                 .read(cx)
@@ -1703,52 +1878,38 @@ impl Workspace {
                 .to_ascii_lowercase();
             let filter_field = state.voice_filter.clone();
             let voice_count = state.voice_count;
+            let selected = state.edge_voice.clone();
+            let loading = state.edge_loading;
+            let error = state.edge_error.clone();
             let filtered = state
-                .kokoro_voices
+                .edge_voices
                 .iter()
-                .copied()
-                .filter(|voice| voice.id < available)
-                .filter(|voice| category == VoiceCategory::All || voice.category == category)
                 .filter(|voice| {
                     query.is_empty()
-                        || voice.code.contains(&query)
-                        || tts::kokoro_voice_label(*voice)
+                        || voice.name.to_ascii_lowercase().contains(&query)
+                        || edge_voice_label(voice)
                             .to_ascii_lowercase()
                             .contains(&query)
                 })
                 .collect::<Vec<_>>();
             let result_count = filtered.len();
-            let categories = VoiceCategory::ALL.map(|candidate| {
-                super::controls::option_chip(
-                    SharedString::from(format!("voice-cat-{}", candidate.label())),
-                    candidate.label(),
-                    category == candidate,
-                    true,
-                    self.keyboard_focus_visible,
-                    cx,
-                    move |this, _, cx| {
-                        this.speech_tools.voice_category = candidate;
-                        this.speech_tools.voice_count = 18;
-                        cx.notify();
-                    },
-                )
-            });
             let buttons = filtered
                 .into_iter()
                 .take(voice_count)
                 .map(|voice| {
-                    let label = tts::kokoro_voice_label(voice);
+                    let label = edge_voice_label(voice);
+                    let name = voice.name.clone();
                     super::controls::option_chip(
-                        SharedString::from(format!("kokoro-voice-{}", voice.code)),
+                        SharedString::from(format!("edge-voice-{name}")),
                         label,
-                        voice.id == selected,
+                        name == selected,
                         true,
                         self.keyboard_focus_visible,
                         cx,
                         move |this, _, cx| {
                             let state = &mut this.speech_tools;
-                            if state.speaker != voice.id {
-                                state.speaker = voice.id;
+                            if state.edge_voice != name {
+                                state.edge_voice = name.clone();
                                 state.input_changed();
                             }
                             state.voice_open = false;
@@ -1759,8 +1920,8 @@ impl Workspace {
                 .collect::<Vec<_>>();
             return tool_panel()
                 .child(tool_header_badge(
-                    "内置说话人",
-                    "可按语言、名称或编号查找。",
+                    "在线音色",
+                    "24 kHz 在线音频；合成文本会发送到 Microsoft 在线服务。",
                     format!("{result_count} 个"),
                     false,
                 ))
@@ -1770,22 +1931,35 @@ impl Workspace {
                         .items_center()
                         .gap_2()
                         .flex_wrap()
-                        .children(categories)
                         .child(
                             div()
                                 .flex_1()
                                 .min_w(px(160.))
                                 .child(super::audio_tools::tool_text_input(filter_field)),
-                        ),
+                        )
+                        .child(self.tiny_button(
+                            if loading {
+                                "正在获取…"
+                            } else {
+                                "刷新音色"
+                            },
+                            "refresh-edge-voices",
+                            cx,
+                            |this, _, cx| this.load_edge_voices(cx),
+                        )),
                 )
+                .children(error.map(|error| tool_banner(error, true)))
+                .when(loading && result_count == 0, |panel| {
+                    panel.child(tool_message("正在获取在线音色…".into()))
+                })
                 .child(div().flex().flex_wrap().gap_2().children(buttons))
-                .when(result_count == 0, |panel| {
-                    panel.child(tool_message("没有匹配的音色，请换个关键词或类别。".into()))
+                .when(!loading && result_count == 0, |panel| {
+                    panel.child(tool_message("没有匹配的音色，请换个关键词。".into()))
                 })
                 .when(result_count > voice_count, |panel| {
                     panel.child(self.tiny_button(
                         "显示更多音色",
-                        "more-kokoro-voices",
+                        "more-edge-voices",
                         cx,
                         |this, _, cx| {
                             this.speech_tools.voice_count += 18;
@@ -1799,7 +1973,8 @@ impl Workspace {
             .recording
             .as_ref()
             .map(|recording| recording.elapsed.load(Ordering::Relaxed));
-        let use_mic = state.use_mic_reference;
+        let use_custom = state.use_custom_reference;
+        let from_file = state.reference_from_file;
         let builtin_voices = state.builtin_voices.clone();
         let selected_builtin = state.builtin_voice.clone();
         let builtin_ref_path = state
@@ -1820,7 +1995,7 @@ impl Workspace {
 
         let mut panel = tool_panel().child(tool_header(
             "参考音色",
-            "选择应用内置参考音色，或用麦克风录制 5–15 秒人声并填写逐字稿。",
+            "内置音色附带逐字稿；麦克风录音请朗读下方参考句，也可导入 5–15 秒的音频文件。",
         ));
 
         if let Some(elapsed) = elapsed {
@@ -1875,13 +2050,13 @@ impl Workspace {
             panel = panel.child(div().flex().items_center().child(
                 super::controls::segmented_control(
                     "ref-mode",
-                    &[(false, "内置音色"), (true, "麦克风录制")],
-                    use_mic,
+                    &[(false, "内置音色"), (true, "录音或导入")],
+                    use_custom,
                     self.keyboard_focus_visible,
                     cx,
-                    |this, mic, _, cx| {
-                        if this.speech_tools.use_mic_reference != mic {
-                            this.speech_tools.use_mic_reference = mic;
+                    |this, custom, _, cx| {
+                        if this.speech_tools.use_custom_reference != custom {
+                            this.speech_tools.use_custom_reference = custom;
                             this.speech_tools.input_changed();
                         }
                         cx.notify();
@@ -1889,7 +2064,7 @@ impl Workspace {
                 ),
             ));
 
-            if !use_mic {
+            if !use_custom {
                 let chips = builtin_voices.into_iter().map(|voice| {
                     let active = voice == selected_builtin;
                     let label = voice.strip_suffix(".wav").unwrap_or(&voice).to_owned();
@@ -1992,9 +2167,19 @@ impl Workspace {
                                 cx,
                                 |this, _, cx| this.start_speech_recording(cx),
                             ))
+                            .child(self.tiny_button(
+                                "导入音频",
+                                "import-tts-reference",
+                                cx,
+                                |this, _, cx| this.choose_speech_reference(cx),
+                            ))
                             .when_some(recorded, |row, path| {
                                 row.child(self.tiny_button(
-                                    "试听录音",
+                                    if from_file {
+                                        "试听导入音频"
+                                    } else {
+                                        "试听录音"
+                                    },
                                     "play-tts-reference",
                                     cx,
                                     move |this, _, cx| this.preview_speech(path.clone(), cx),

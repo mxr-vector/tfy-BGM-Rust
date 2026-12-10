@@ -13,12 +13,37 @@ use tempfile::NamedTempFile;
 use super::{find_subtitle, key_hash, lock_record, read_record, stage_file, write_error};
 
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "StoredSummary")]
 pub struct SubtitleSummary {
     pub key: String,
     pub title: Option<String>,
     pub created_at_ms: u64,
     updated_at_ms: Option<u64>,
+    /// 记录是否带人声分离交付物；直接识别时为假。
+    pub separated: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredSummary {
+    key: String,
+    title: Option<String>,
+    created_at_ms: u64,
+    updated_at_ms: Option<u64>,
+    separation_model_name: Option<Value>,
+    vocals_path: Option<Value>,
+}
+
+impl From<StoredSummary> for SubtitleSummary {
+    fn from(stored: StoredSummary) -> Self {
+        Self {
+            key: stored.key,
+            title: stored.title,
+            created_at_ms: stored.created_at_ms,
+            updated_at_ms: stored.updated_at_ms,
+            separated: stored.vocals_path.is_some() || stored.separation_model_name.is_some(),
+        }
+    }
 }
 
 pub fn list_subtitles(directory: &Path) -> Result<Vec<SubtitleSummary>, String> {
@@ -297,7 +322,7 @@ fn delete_artifacts(directory: &Path, key: &str, delete_subtitle: bool) -> Resul
         (None, true) => return Ok(false),
         (None, false) => {}
     }
-    let separation = verified_separation_directory(directory, key)?;
+    let separation = delivery_directory(directory, key)?;
     if record.is_none() && separation.is_none() {
         return Err("当前曲目没有分离产物".into());
     }
@@ -345,14 +370,29 @@ pub(in crate::library) fn separation_record(
         return Ok(None);
     };
     let manifest = source.join("separation.json");
-    if !fs::symlink_metadata(&manifest).is_ok_and(|metadata| metadata.is_file()) {
-        return Err("无法确认分离目录属于当前曲目".into());
+    match fs::symlink_metadata(&manifest) {
+        // 直接识别后的交付目录只放字幕文件，没有分离清单。
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Err("无法确认分离目录属于当前曲目".into()),
+        Err(error) => return Err(write_error(error)),
     }
     let record = read_record::<Map<String, Value>>(&manifest)?;
     if record.get("key").and_then(Value::as_str) != Some(key) {
         return Err("无法确认分离目录属于当前曲目".into());
     }
     Ok(Some((source, record)))
+}
+
+/// 交付目录：带分离清单时校验归属，缺清单时视为直接识别留下的字幕交付目录。
+pub(in crate::library) fn delivery_directory(
+    directory: &Path,
+    key: &str,
+) -> Result<Option<PathBuf>, String> {
+    if let Some((source, _)) = separation_record(directory, key)? {
+        return Ok(Some(source));
+    }
+    separation_directory(&directory.with_file_name("separations"), key)
 }
 
 pub(super) fn check_duplicate_records(

@@ -46,7 +46,7 @@ pub(crate) use subtitles::generation as subtitle_generation;
 pub use subtitles::{
     MAX_SUBTITLE_SEGMENTS, SeparatedAudio, SubtitleDelivery, SubtitleEdit, SubtitleFormat,
     SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle, list_subtitles,
-    load_subtitle,
+    load_subtitle, prepare_subtitle_media,
 };
 pub(crate) use subtitles::{SubtitleWriteError, delete_subtitle_if_present, subtitle_paths};
 
@@ -3386,7 +3386,7 @@ mod tests {
             serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
         let shared: Map<String, Value> =
             serde_json::from_value(serde_json::to_value(&canonical).unwrap()).unwrap();
-        assert_eq!(shared.len(), 37);
+        assert_eq!(shared.len(), 38);
         assert!(
             shared
                 .iter()
