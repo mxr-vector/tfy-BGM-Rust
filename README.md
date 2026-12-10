@@ -19,7 +19,7 @@
 - **已知差异**：
   - 桌面集成面向 macOS。Windows 媒体控件、空间音效和音频增强以及 Linux MPRIS2 目前由主线提供。
   - macOS 系统包 FFmpeg 默认未编译 chromaprint 编码器，F19 指纹索引与相似度聚组在 GPUI 端采用纯 Rust `rodio` + FFT/subband 引擎实现，按文件软删除与垃圾箱恢复沿用共享核心 `bgm-core`。跨版本检索在此之上叠加内置 CLAP 声纹与旋律对齐（共享核心的 `chroma` / `audio_embedding` 与随包的 ONNX Runtime）。
-  - 主线已改为「用户数据目录优先、不再使用当前目录」的曲库根解析，GPUI 仍保留多文件夹模型与原有查找顺序。
+  - 曲库根解析已对齐主线：环境变量 → 用户自选目录 → 开发仓库 `bgm/`（仅 debug）→ 用户数据目录，不再回退到程序同级与当前目录；GPUI 仍保留多文件夹模型。
 
 ## 界面
 
@@ -46,7 +46,7 @@
 
 - 「音频工具」可启用本地曲库索引，用音频文件或 5–30 秒麦克风片段查找相似曲目。相同录音按指纹匹配并标为「同一录音」；生成内置声纹后，翻唱、移调或变速版本由声纹召回并按旋律对齐排序，标为「相似版本」。支持查阅同主干副本和相同指纹组，经确认将勾选文件移入曲库回收站。
 - 「歌单迁移」批量读取网易云音乐、QQ 音乐和汽水音乐的公开分享链接，按来源和原曲序预览，支持复制或保存 UTF-8 TXT。平台失败或只返回部分曲目时会分别提示。
-- 「文生语音」从输入或导入脚本开始，可选音色并预览分段，底部操作区会提示下载所需模型或直接生成。已安装模型随生成加载。生成完成后可直接点底部主按钮「试听」，旁边可保存 WAV 或重新生成。试听使用系统默认输出，按设备支持的流配置回退。默认引擎是 Microsoft Edge 在线朗读（无需下载模型，音色列表可搜索，合成文本会发送到在线服务），另支持本地 ZipVoice 与 CosyVoice3 克隆并另存最长 30 分钟的 WAV。音色克隆支持 11 个内置参考音色（含缺逐字稿拦截校验）、5–15 秒麦克风参考录音或导入的音频文件（导入后需补全逐字稿）。ZipVoice INT8/FP32 与 CosyVoice3 ONNX 支持在线校验下载、取消与按模型保存自定义下载源（`ttsDownloadUrls`）。麦克风录音需在应用包中授予系统权限。
+- 「文生语音」可在页面内直接编辑或导入多行脚本，回车换行，脚本和格式自动保存到本机；分段可预览，底部操作区会提示下载所需模型或直接生成。已安装模型随生成加载。生成完成后可直接点底部主按钮「试听」，旁边可保存 WAV 或重新生成。试听使用系统默认输出，按设备支持的流配置回退。默认引擎是 Microsoft Edge 在线朗读（无需下载模型，音色列表可搜索，合成文本会发送到在线服务），另支持本地 ZipVoice 与 CosyVoice3 克隆并另存最长 30 分钟的 WAV。音色克隆支持 11 个内置参考音色（含缺逐字稿拦截校验）、5–15 秒麦克风参考录音或导入的音频文件（导入后需补全逐字稿）。ZipVoice INT8/FP32 与 CosyVoice3 ONNX 支持在线校验下载、取消与按模型保存自定义下载源（`ttsDownloadUrls`）。麦克风录音需在应用包中授予系统权限。
 - 还对齐了曲目右键「在 Finder 中显示」、基于 `assets/bg/` 的内置壁纸动态发现，以及按配置目录锁定的桌面单实例保护与二次启动唤起。
 
 CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型管理」选中 CosyVoice3 后可分别安装模型（ModelScope 13 个权重与配置）和准备推理环境。环境准备会自动下载并校验内置的 [uv](https://docs.astral.sh/uv/)（支持 PyPI 镜像回退），复用可用 Python 3.11 或下载专用解释器（macOS 首次编译 `pyworld` 需已安装 Apple Command Line Tools）。默认模型包约 3.4 GB，环境和权重就绪后可离线合成。
@@ -95,12 +95,12 @@ scripts/package-macos.sh
 
 产物位于 `target/macos/TFY-BGM.app`。脚本编译 `assets/macos/AppIcon.icon` 到系统资源目录，并使用本机临时签名。缺少 Metal 离线编译组件时可加 `--runtime-shaders`。如需随包提供推理运行库，将 `TFY_ASR_RUNTIME_DIR` 指向包含 2.0.2 的 `libsherpa-onnx-c-api.dylib` 和配套动态库的目录。脚本会把 `models/sound-embedding` 与 `assets/ort` 复制进应用包（ONNX Runtime 会在包内 `strip -x` 后重新签名）；缺少它们时跨版本以声搜声不可用，同一录音的指纹检索照常工作。
 
-曲库查找顺序（GPUI 侧实现；主线已改为用户数据目录优先，本轮未同步）：
+曲库查找顺序（已对齐主线）：
 
-1. 环境变量 `TFY_BGM_DIR`
+1. 环境变量 `TFY_BGM_DIR`（空值忽略）
 2. 上次在界面里选过的目录
 3. 开发模式优先读取本仓库的 `bgm/`，然后读取相邻主线仓库的 `../tfy-bgm/bgm`
-4. 外置曲库：程序同级 `bgm/` → 当前目录 `bgm/` → 配置目录 `bgm/`，都没有时自动创建
+4. 用户数据目录 `~/Library/Application Support/tfy-bgm-gpui/bgm/`，不存在时自动创建
 
 配置写在 `~/Library/Application Support/tfy-bgm-gpui/`（`prefs.json`、`categories.json`、`config.json`、`schedule.json`、`loops.json`），与 Tauri 版的 `com.yuanjie.tfybgm` 分开。GPUI 外观单独保存在 `appearance.json`，旧版外观会在首次读取时迁移。
 

@@ -18,14 +18,15 @@ mod native {
     use core_foundation::base::TCFType;
     use core_foundation::string::{CFString, CFStringRef};
     use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
+    use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel};
     use objc2::{
         AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
     };
     use objc2_app_kit::{
-        NSAlert, NSAlertFirstButtonReturn, NSApplication, NSEventMask, NSEventModifierFlags,
-        NSEventType, NSFont, NSFontManager, NSFontTraitMask, NSImage, NSMenu, NSStatusBar,
-        NSStatusBarButton, NSStatusItem, NSTextView, NSVariableStatusItemLength, NSView, NSWindow,
+        NSAlert, NSAlertFirstButtonReturn, NSApplication, NSButton, NSEventMask,
+        NSEventModifierFlags, NSEventType, NSFont, NSFontManager, NSFontTraitMask, NSImage, NSMenu,
+        NSStatusBar, NSStatusBarButton, NSStatusItem, NSTextDelegate, NSTextView,
+        NSTextViewDelegate, NSVariableStatusItemLength, NSView, NSWindow,
         NSWindowDidMiniaturizeNotification, NSWorkspace,
     };
     use objc2_foundation::{
@@ -190,6 +191,43 @@ mod native {
             .ok_or_else(|| "macOS 无法打开该音频文件".into())
     }
 
+    struct EditorButtons {
+        save: Retained<NSButton>,
+        cancel: Retained<NSButton>,
+    }
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = EditorButtons]
+        struct EditorNavigation;
+
+        unsafe impl NSObjectProtocol for EditorNavigation {}
+        unsafe impl NSTextDelegate for EditorNavigation {}
+
+        unsafe impl NSTextViewDelegate for EditorNavigation {
+            #[unsafe(method(textView:doCommandBySelector:))]
+            fn do_command(&self, editor: &NSTextView, command: Sel) -> bool {
+                let buttons = self.ivars();
+                let target = if command == sel!(insertTab:) {
+                    Some(&buttons.save)
+                } else if command == sel!(insertBacktab:) {
+                    Some(&buttons.cancel)
+                } else {
+                    None
+                };
+                target.is_some_and(|target| {
+                    let app = NSApplication::sharedApplication(self.mtm());
+                    !app.currentEvent().is_some_and(|event| {
+                        event.modifierFlags().contains(NSEventModifierFlags::Option)
+                    }) && editor
+                        .window()
+                        .is_some_and(|window| window.makeFirstResponder(Some(target)))
+                })
+            }
+        }
+    );
+
     pub fn edit_subtitle_text(
         window: &gpui::Window,
         title: &str,
@@ -224,11 +262,16 @@ mod native {
         let save = alert.addButtonWithTitle(&NSString::from_str("保存"));
         save.setKeyEquivalent(&NSString::from_str("s"));
         save.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
-        alert.addButtonWithTitle(&NSString::from_str("取消"));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str("取消"));
+        let navigation =
+            EditorNavigation::alloc(main_thread).set_ivars(EditorButtons { save, cancel });
+        let navigation: Retained<EditorNavigation> = unsafe { msg_send![super(navigation), init] };
+        text.setDelegate(Some(ProtocolObject::from_ref(&*navigation)));
         let (sender, response) = tokio::sync::oneshot::channel();
         let sender = RefCell::new(Some(sender));
         let editor = text.clone();
         let complete = RcBlock::new(move |code: isize| {
+            let _navigation = &navigation;
             if let Some(sender) = sender.borrow_mut().take() {
                 let _ = sender
                     .send((code == NSAlertFirstButtonReturn).then(|| editor.string().to_string()));

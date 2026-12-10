@@ -3,8 +3,9 @@
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use bgm_core::Song;
@@ -15,6 +16,72 @@ use super::{
     separation_stem, text,
 };
 use crate::library::{AsrSession, separation};
+
+const RUNNING: u8 = 0;
+const CANCELLED: u8 = 1;
+const PUBLISHING: u8 = 2;
+
+#[derive(Default)]
+pub(crate) struct Control(AtomicU8);
+
+impl Control {
+    pub(crate) fn can_cancel(&self) -> bool {
+        self.0.load(Ordering::Acquire) == RUNNING
+    }
+
+    pub(crate) fn cancel(&self) -> bool {
+        self.transition(CANCELLED)
+    }
+
+    pub(crate) fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire) == CANCELLED
+    }
+
+    pub(crate) fn begin_publish(&self) -> bool {
+        self.transition(PUBLISHING)
+    }
+
+    fn transition(&self, next: u8) -> bool {
+        self.0
+            .compare_exchange(RUNNING, next, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    fn ensure_running(&self) -> Result<()> {
+        ensure!(!self.cancelled(), "已取消字幕生成");
+        Ok(())
+    }
+
+    pub(crate) fn wait_for(&self, command: &mut Command) -> Result<ExitStatus> {
+        self.ensure_running()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut child = command.spawn()?;
+        loop {
+            if self.cancelled() {
+                #[cfg(unix)]
+                if let Ok(pid) = i32::try_from(child.id()) {
+                    unsafe { libc::kill(-pid, libc::SIGKILL) };
+                }
+                let _ = child.kill();
+                child.wait()?;
+                anyhow::bail!("已取消字幕生成");
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status),
+                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error.into());
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Stage {
@@ -83,7 +150,11 @@ pub fn generate(
     song: Song,
     session: &AsrSession,
     progress: impl Fn(Stage),
+    control: Option<&Control>,
 ) -> Result<Generated> {
+    if let Some(control) = control {
+        control.ensure_running()?;
+    }
     let directory = request.subtitles.clone();
     let snapshot = current_record(&directory, &song.key)?;
     ensure!(
@@ -92,21 +163,29 @@ pub fn generate(
     );
     let ffmpeg = bgm_core::loudness::ffmpeg_path().context("字幕生成需要 FFmpeg")?;
     progress(Stage::Separating);
-    let separated = request.generate()?;
+    let separated = request.generate_with_control(control)?;
     let staged = separated.staged_vocals();
     let scratch = staged
         .parent()
         .map(Path::to_path_buf)
         .context("找不到人声暂存目录")?;
-    let segments = transcribe(&ffmpeg, &staged, &scratch, true, &progress, |wav| {
-        session.transcribe_with_progress(wav, |current, total| {
-            progress(Stage::Transcribing {
-                current,
-                total,
-                separated: true,
-            });
-        })
-    })?;
+    let segments = transcribe(
+        &ffmpeg,
+        &staged,
+        &scratch,
+        true,
+        &progress,
+        control,
+        |wav| {
+            session.transcribe_with_progress(wav, control, |current, total| {
+                progress(Stage::Transcribing {
+                    current,
+                    total,
+                    separated: true,
+                });
+            })
+        },
+    )?;
     Ok(Generated {
         delivery: Delivery::Separated(separated),
         subtitles: PendingSubtitle {
@@ -124,7 +203,11 @@ pub fn generate_direct(
     song: Song,
     session: &AsrSession,
     progress: impl Fn(Stage),
+    control: Option<&Control>,
 ) -> Result<Generated> {
+    if let Some(control) = control {
+        control.ensure_running()?;
+    }
     let snapshot = current_record(&directory, &song.key)?;
     ensure!(
         bgm_core::library::has_audio_extension(&song.file_name),
@@ -134,15 +217,23 @@ pub fn generate_direct(
     let source = PathBuf::from(&song.path);
     ensure!(source.is_file(), "音频文件不存在：{}", source.display());
     let scratch = tempfile::tempdir().context("无法创建识别暂存目录")?;
-    let segments = transcribe(&ffmpeg, &source, scratch.path(), false, &progress, |wav| {
-        session.transcribe_with_progress(wav, |current, total| {
-            progress(Stage::Transcribing {
-                current,
-                total,
-                separated: false,
-            });
-        })
-    })?;
+    let segments = transcribe(
+        &ffmpeg,
+        &source,
+        scratch.path(),
+        false,
+        &progress,
+        control,
+        |wav| {
+            session.transcribe_with_progress(wav, control, |current, total| {
+                progress(Stage::Transcribing {
+                    current,
+                    total,
+                    separated: false,
+                });
+            })
+        },
+    )?;
     Ok(Generated {
         delivery: Delivery::Direct,
         subtitles: PendingSubtitle {
@@ -160,6 +251,7 @@ fn transcribe(
     scratch: &Path,
     separated: bool,
     progress: impl Fn(Stage),
+    control: Option<&Control>,
     recognize: impl FnOnce(PathBuf) -> std::result::Result<Vec<SubtitleSegment>, String>,
 ) -> Result<Vec<SubtitleSegment>> {
     progress(Stage::Normalizing { separated });
@@ -167,8 +259,17 @@ fn transcribe(
         .prefix(".subtitle-")
         .suffix(".wav")
         .tempfile_in(scratch)?;
-    let output = Command::new(ffmpeg)
-        .args(["-nostdin", "-y", "-v", "error", "-i"])
+    let mut command = Command::new(ffmpeg);
+    command
+        .args([
+            "-nostdin",
+            "-y",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+        ])
         .arg(input)
         .args([
             "-map",
@@ -183,13 +284,25 @@ fn transcribe(
             "wav",
         ])
         .arg(normalized.path())
-        .stdout(Stdio::null())
-        .output()
-        .context("无法启动 FFmpeg 归一化识别音频")?;
+        .stdout(Stdio::null());
+    let (status, errors) = if let Some(control) = control {
+        let log = tempfile::NamedTempFile::new()?;
+        let status = control.wait_for(command.stderr(log.reopen()?))?;
+        control.ensure_running()?;
+        let errors = if status.success() {
+            Vec::new()
+        } else {
+            fs::read(log.path())?
+        };
+        (status, errors)
+    } else {
+        let output = command.output().context("无法启动 FFmpeg 归一化识别音频")?;
+        (output.status, output.stderr)
+    };
     ensure!(
-        output.status.success() && normalized.as_file().metadata()?.len() > 44,
+        status.success() && normalized.as_file().metadata()?.len() > 44,
         "识别音频归一化失败：{}",
-        String::from_utf8_lossy(&output.stderr).trim()
+        String::from_utf8_lossy(&errors).trim()
     );
     progress(Stage::Transcribing {
         current: 0,
@@ -334,6 +447,48 @@ impl StagedSubtitle {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cancellation_and_publication_are_mutually_exclusive() {
+        let cancelled = super::Control::default();
+        assert!(cancelled.can_cancel());
+        assert!(cancelled.cancel());
+        assert!(!cancelled.begin_publish());
+
+        let published = super::Control::default();
+        assert!(published.begin_publish());
+        assert!(!published.cancel());
+        assert!(!published.cancelled());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancellation_stops_and_reaps_an_active_child() {
+        let control = std::sync::Arc::new(super::Control::default());
+        let active = control.clone();
+        let start = std::time::Instant::now();
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("started");
+        let child_marker = marker.clone();
+        let worker = std::thread::spawn(move || {
+            let mut command = std::process::Command::new("/bin/sh");
+            command
+                .args([
+                    "-c",
+                    r#"printf started > "$1" && exec /bin/sleep 30"#,
+                    "sleep-test",
+                ])
+                .arg(child_marker);
+            active.wait_for(&mut command)
+        });
+        while !marker.exists() && start.elapsed() < std::time::Duration::from_secs(3) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(control.cancel());
+        assert!(marker.exists());
+        let error = worker.join().unwrap().unwrap_err();
+        assert!(error.to_string().contains("已取消字幕生成"));
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
     use super::*;
     use crate::library::{SubtitleEdit, load_subtitle};
 
@@ -371,6 +526,7 @@ mod tests {
             directory.path(),
             true,
             |stage| progress.borrow_mut().push(stage.label()),
+            None,
             |wav| {
                 let bytes = fs::read(&wav).unwrap();
                 assert_eq!(&bytes[0..4], b"RIFF");

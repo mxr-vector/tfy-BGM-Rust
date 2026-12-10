@@ -206,6 +206,11 @@ impl Model {
         self == Self::Edge
     }
 
+    /// 依赖 sherpa-onnx 推理库的本地模型。
+    pub fn needs_sherpa(self) -> bool {
+        self.family() == Family::ZipVoice
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Edge => TTS_EDGE_MODEL_ID,

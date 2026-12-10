@@ -1582,6 +1582,9 @@ mod tests {
                     let _ = reply.send(server.submit_task(job));
                     break;
                 }
+                if response.is_finished() {
+                    break;
+                }
                 assert!(std::time::Instant::now() < deadline);
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -1613,6 +1616,24 @@ mod tests {
             id
         );
         assert_eq!(post(&mut server, "/v1/subtitles/generate", input).0, 409);
+        assert_eq!(
+            post(
+                &mut server,
+                "/v1/subtitles/generate",
+                json!({"key":"library/song"})
+            )
+            .0,
+            400
+        );
+        assert_eq!(
+            post(
+                &mut server,
+                "/v1/subtitles/generate",
+                json!({"key":"library/song","separate":false})
+            )
+            .0,
+            409
+        );
         let (status, _, queued) = post(&mut server, "/v1/models/load", json!({"id":"fixture"}));
         assert_eq!(status, 202);
         assert_eq!(queued["data"]["task"]["kind"], "asrLoad");

@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::TryRecvError;
 
 use gpui::ScrollHandle;
+use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioPreview;
 use crate::library::tts::{
@@ -22,12 +23,20 @@ use super::*;
 
 #[derive(Clone, Copy)]
 enum DeliveryAction {
-    Edit,
+    FocusScript,
     Install,
     InstallSherpaRuntime,
     PrepareRuntime,
     ChooseVoice,
     Generate,
+}
+
+const DRAFT_WRITE_DELAY: Duration = Duration::from_millis(500);
+
+#[derive(Default, Deserialize, Serialize)]
+struct ScriptDraft {
+    text: String,
+    format: Format,
 }
 
 const RECORDING_PROMPT: &str = "心之所向，素履以往，生如逆旅，一苇以航。";
@@ -105,13 +114,16 @@ pub(super) struct SpeechTools {
     format: Format,
     scroll: ScrollHandle,
     text: String,
+    editor: Entity<TextField>,
+    composing: bool,
+    draft_path: PathBuf,
+    draft_write_due: Option<Instant>,
     script: Option<Result<Vec<Segment>, String>>,
     preview_count: usize,
     voice_count: usize,
     revision: u64,
     output_revision: u64,
     observed_reference_text: String,
-    editing: bool,
     edge_voices: Vec<EdgeVoice>,
     edge_voice: String,
     edge_loading: bool,
@@ -132,13 +144,15 @@ pub(super) struct SpeechTools {
     preview: Option<AudioPreview>,
     job: Option<Arc<Progress>>,
     pub(super) status: Option<String>,
+    _observe_editor: Subscription,
     _observe_voice_filter: Subscription,
     _observe_ref_text: Subscription,
 }
 
 impl SpeechTools {
     pub(super) fn any_field_focused(&self, window: &Window, cx: &App) -> bool {
-        self.source.focus_handle(cx).is_focused(window)
+        self.editor.focus_handle(cx).is_focused(window)
+            || self.source.focus_handle(cx).is_focused(window)
             || self.voice_filter.focus_handle(cx).is_focused(window)
             || self.reference_text.focus_handle(cx).is_focused(window)
     }
@@ -146,6 +160,21 @@ impl SpeechTools {
     pub(super) fn new(library: &Library, cx: &mut Context<Workspace>) -> Self {
         let models_root = library.asr_model_preferences().root();
         let model = Model::default();
+        let draft_path = library.config_path().with_file_name("speech-draft.json");
+        let draft: ScriptDraft = fs::read(&draft_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let editor = cx.new(|cx| {
+            let mut input = TextField::multiline(cx, "输入要朗读的文字，可直接粘贴多行脚本");
+            input.set_text(draft.text, cx);
+            input
+        });
+        let text = editor.read(cx).text().to_owned();
+        let script = Self::parse(draft.format, &text);
+        let _observe_editor = cx.observe(&editor, |this, _, cx| {
+            this.speech_tools.sync_editor(cx);
+        });
         let voice_filter = cx.new(|cx| TextField::new(cx, "搜索音色、语言或性别"));
         let reference_text =
             cx.new(|cx| TextField::new(cx, "请输入这段音频中实际说出的文字，需与音频逐字对应"));
@@ -178,16 +207,19 @@ impl SpeechTools {
             models_open: false,
             voice_open: false,
             preview_open: false,
-            format: Format::default(),
+            format: draft.format,
             scroll: ScrollHandle::new(),
-            text: String::new(),
-            script: None,
+            text,
+            script,
+            editor,
+            composing: false,
+            draft_path,
+            draft_write_due: None,
             preview_count: 5,
             voice_count: 18,
             revision: 0,
             output_revision: 0,
             observed_reference_text: String::new(),
-            editing: false,
             edge_voices: Vec::new(),
             edge_voice: String::new(),
             edge_loading: false,
@@ -208,6 +240,7 @@ impl SpeechTools {
             preview: None,
             job: None,
             status: None,
+            _observe_editor,
             _observe_voice_filter,
             _observe_ref_text,
         };
@@ -259,11 +292,58 @@ impl SpeechTools {
         self.preview = None;
     }
 
-    fn set_text(&mut self, text: String) {
-        if self.text != text || self.script.is_none() {
-            self.text = text;
+    pub(super) fn cancel_script_composition(&mut self, cx: &mut Context<Workspace>) {
+        if self.editor.read(cx).has_marked_text() {
+            self.editor
+                .update(cx, |editor, cx| editor.cancel_composition(cx));
+            self.sync_editor(cx);
+        }
+    }
+
+    fn sync_editor(&mut self, cx: &mut Context<Workspace>) {
+        let editor = self.editor.read(cx);
+        let composing = editor.has_marked_text();
+        let composition_changed = self.composing != composing;
+        self.composing = composing;
+        if !composing && self.text != editor.text() {
+            self.text = editor.text().to_owned();
+            self.reparse();
+            cx.notify();
+        } else if composition_changed {
+            cx.notify();
+        }
+    }
+
+    fn replace_script(&mut self, format: Format, text: String, cx: &mut Context<Workspace>) {
+        self.editor
+            .update(cx, |editor, cx| editor.set_text(text, cx));
+        let format_changed = self.format != format;
+        self.format = format;
+        self.composing = false;
+        let text = self.editor.read(cx).text();
+        if self.text != text || format_changed {
+            self.text = text.to_owned();
             self.reparse();
         }
+    }
+
+    pub(super) fn flush_draft(&mut self) -> Result<(), String> {
+        if self.draft_write_due.is_none() {
+            return Ok(());
+        }
+        #[derive(Serialize)]
+        struct DraftRef<'a> {
+            text: &'a str,
+            format: Format,
+        }
+        let draft = DraftRef {
+            text: &self.text,
+            format: self.format,
+        };
+        bgm_core::persist::write_json_compact(&self.draft_path, &draft)
+            .map_err(|error| format!("无法保存语音草稿：{error}"))?;
+        self.draft_write_due = None;
+        Ok(())
     }
 
     fn input_changed(&mut self) {
@@ -271,10 +351,15 @@ impl SpeechTools {
         self.status = None;
     }
 
+    fn parse(format: Format, text: &str) -> Option<Result<Vec<Segment>, String>> {
+        (!text.trim().is_empty()).then(|| tts::parse(format, text))
+    }
+
     fn reparse(&mut self) {
         self.preview_count = 5;
         self.input_changed();
-        self.script = (!self.text.trim().is_empty()).then(|| tts::parse(self.format, &self.text));
+        self.script = Self::parse(self.format, &self.text);
+        self.draft_write_due = Some(Instant::now() + DRAFT_WRITE_DELAY);
     }
 }
 
@@ -311,6 +396,15 @@ impl Workspace {
             }
         }
         let state = &mut self.speech_tools;
+        if state
+            .draft_write_due
+            .is_some_and(|due| Instant::now() >= due)
+            && let Err(error) = state.flush_draft()
+        {
+            state.draft_write_due = None;
+            state.status = Some(error);
+            cx.notify();
+        }
         if page
             && second_elapsed
             && state.job.is_none()
@@ -324,6 +418,7 @@ impl Workspace {
             cx.notify();
         }
         if !page {
+            state.cancel_script_composition(cx);
             state.recording = None;
             state.stop_preview();
         }
@@ -539,37 +634,10 @@ impl Workspace {
         cx.notify();
     }
 
-    fn edit_speech_text(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let state = &mut self.speech_tools;
-        if state.editing {
-            return;
-        }
-        let title = if state.format == Format::Txt {
-            "输入要朗读的文字".to_string()
-        } else {
-            format!("编辑 {} 字幕脚本", state.format.label())
-        };
-        let response = match desktop::edit_subtitle_text(window, &title, &state.text, None) {
-            Ok(response) => response,
-            Err(error) => {
-                state.status = Some(error);
-                cx.notify();
-                return;
-            }
-        };
-        state.editing = true;
-        cx.spawn(async move |this, cx| {
-            let result = response.await.ok().flatten();
-            this.update(cx, |this, cx| {
-                this.speech_tools.editing = false;
-                if let Some(text) = result {
-                    this.speech_tools.set_text(text);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+    fn focus_speech_script(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.speech_tools.scroll.scroll_to_top_of_item(0);
+        window.focus(&self.speech_tools.editor.focus_handle(cx));
+        cx.notify();
     }
 
     fn choose_speech_text(&mut self, cx: &mut Context<Self>) {
@@ -602,9 +670,7 @@ impl Workspace {
                 let state = &mut this.speech_tools;
                 match result {
                     Ok((format, text)) => {
-                        state.format = format;
-                        state.text = text;
-                        state.reparse();
+                        state.replace_script(format, text, cx);
                     }
                     Err(error) => state.status = Some(error),
                 }
@@ -738,6 +804,10 @@ impl Workspace {
     }
 
     fn synthesize_speech(&mut self, cx: &mut Context<Self>) {
+        self.speech_tools.sync_editor(cx);
+        if self.speech_tools.composing {
+            return;
+        }
         if let Some(blocker) = self.speech_reference_blocker(cx) {
             self.speech_tools.status = Some(blocker.into());
             cx.notify();
@@ -882,57 +952,56 @@ impl Workspace {
 
         let family_tabs = Family::ALL.map(|candidate| {
             let active = family == candidate;
-            div()
-                .id(SharedString::from(format!(
-                    "tts-family-{}",
-                    candidate.label()
-                )))
-                .flex_1()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .cursor_pointer()
-                .bg(if active {
-                    fade(theme_color(ACCENT), 0.13)
-                } else {
-                    fade(theme_color(CONTROL_TINT), 0.04)
-                })
-                .border_1()
-                .border_color(if active {
-                    fade(theme_color(ACCENT), 0.45)
-                } else {
-                    fade(theme_color(LINE), 1.0)
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let state = &mut this.speech_tools;
-                    if state.family != candidate && state.job.is_none() {
-                        state.family = candidate;
-                        let first = Model::by_family(candidate)[0];
-                        state.session = None;
-                        state.model = first;
-                        state.input_changed();
-                        state.refresh_model();
-                        state.refresh_source(&this.library, cx);
-                    }
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if active {
-                            theme_color(ACCENT)
-                        } else {
-                            theme_color(TEXT)
-                        })
-                        .child(candidate.label()),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(theme_color(MUTED))
-                        .child(candidate.subtitle()),
-                )
+            controls::keyboard_control(
+                SharedString::from(format!("tts-family-{}", candidate.label())),
+                self.keyboard_focus_visible,
+            )
+            .flex_1()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(if active {
+                fade(theme_color(ACCENT), 0.13)
+            } else {
+                fade(theme_color(CONTROL_TINT), 0.04)
+            })
+            .border_1()
+            .border_color(if active {
+                fade(theme_color(ACCENT), 0.45)
+            } else {
+                fade(theme_color(LINE), 1.0)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let state = &mut this.speech_tools;
+                if state.family != candidate && state.job.is_none() {
+                    state.family = candidate;
+                    let first = Model::by_family(candidate)[0];
+                    state.session = None;
+                    state.model = first;
+                    state.input_changed();
+                    state.refresh_model();
+                    state.refresh_source(&this.library, cx);
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if active {
+                        theme_color(ACCENT)
+                    } else {
+                        theme_color(TEXT)
+                    })
+                    .child(candidate.label()),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme_color(MUTED))
+                    .child(candidate.subtitle()),
+            )
         });
 
         let variants = Model::by_family(family)
@@ -1225,7 +1294,6 @@ impl Workspace {
             .as_ref()
             .and_then(|result| result.as_ref().ok());
         let has_text = !state.text.trim().is_empty();
-        let excerpt = state.text.trim().chars().take(280).collect::<String>();
         let subtitle = segments.map_or_else(
             || "输入文字，或导入 TXT、SRT、LRC 文件。".to_string(),
             |lines| {
@@ -1286,65 +1354,33 @@ impl Workspace {
             .cloned();
 
         tool_panel()
-            .child(tool_header("脚本", subtitle))
-            .child(
-                div()
-                    .id("speech-script-area")
-                    .px_4()
-                    .py_3()
-                    .min_h(px(82.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme_color(LINE))
-                    .bg(theme_color(BG))
-                    .cursor_text()
-                    .hover(|style| style.border_color(theme_color(ACCENT)))
-                    .on_click(cx.listener(|this, _, window, cx| this.edit_speech_text(window, cx)))
-                    .child(
-                        div()
-                            .line_clamp(3)
-                            .text_sm()
-                            .text_color(theme_color(if has_text { TEXT } else { MUTED }))
-                            .child(if has_text {
-                                excerpt
-                            } else {
-                                "点击输入要朗读的文字…".into()
-                            }),
-                    ),
-            )
+            .child(tool_header("1. 输入脚本", subtitle))
+            .child(state.editor.clone())
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .flex_wrap()
                     .items_center()
-                    .when(has_text, |row| {
-                        row.child(self.tool_button(
-                            "edit-speech-text",
-                            "edit",
-                            "编辑脚本",
-                            false,
-                            cx,
-                            |this, window, cx| this.edit_speech_text(window, cx),
-                        ))
-                    })
                     .when(!has_text, |row| {
                         row.child(self.tiny_button(
                             "粘贴文字",
                             "paste-tts-text",
                             cx,
-                            |this, _, cx| {
+                            |this, window, cx| {
                                 let text = cx
                                     .read_from_clipboard()
                                     .and_then(|clip| clip.text())
                                     .unwrap_or_default();
                                 if text.len() <= 256 * 1024 && !text.trim().is_empty() {
-                                    this.speech_tools.set_text(text);
+                                    let format = this.speech_tools.format;
+                                    this.speech_tools.replace_script(format, text, cx);
+                                    this.focus_speech_script(window, cx);
                                 } else {
                                     this.speech_tools.status =
                                         Some("剪贴板没有可用文字，或内容超过 256 KiB。".into());
+                                    cx.notify();
                                 }
-                                cx.notify();
                             },
                         ))
                     })
@@ -1438,16 +1474,22 @@ impl Workspace {
         } else {
             state.builtin_voice.trim_end_matches(".wav").to_owned()
         };
+        let voice_summary = if model.needs_sherpa() && !sherpa_runtime_ready {
+            format!("{} · {voice_name} · 未安装推理库", model.label())
+        } else {
+            format!("{} · {voice_name}", model.label())
+        };
         let voice = tool_panel().child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap_3()
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .child(tool_header("音色", voice_name)),
+                        .child(tool_header("2. 选择声音", voice_summary)),
                 )
                 .when(!busy, |row| {
                     row.child(self.tiny_button(
@@ -1465,6 +1507,33 @@ impl Workspace {
                                 state.scroll.scroll_to_top_of_item(2);
                             }
                             cx.notify();
+                        },
+                    ))
+                })
+                .child(self.tiny_button(
+                    if models_open {
+                        "收起模型"
+                    } else {
+                        "切换模型"
+                    },
+                    "toggle-tts-models",
+                    cx,
+                    |this, _, cx| {
+                        let state = &mut this.speech_tools;
+                        state.models_open = !state.models_open;
+                        if state.models_open {
+                            state.scroll.scroll_to_top_of_item(2);
+                        }
+                        cx.notify();
+                    },
+                ))
+                .when(model.needs_sherpa() && !sherpa_runtime_ready, |row| {
+                    row.child(self.tiny_button(
+                        "打开模型设置",
+                        "speech-card-open-settings",
+                        cx,
+                        |this, window, cx| {
+                            this.open_settings_page(SettingsPage::Models, window, cx);
                         },
                     ))
                 }),
@@ -1571,7 +1640,7 @@ impl Workspace {
         let sherpa_missing = uses_sherpa && !state.sherpa_runtime_ready;
         let runtime_package_mb = crate::library::sherpa::current_package()
             .map_or(9.0, |pkg| pkg.size_bytes as f64 / 1_000_000.0);
-        let action = if job.is_some() || recording || state.editing || sherpa_install.is_some() {
+        let action = if job.is_some() || recording || state.composing || sherpa_install.is_some() {
             None
         } else if sherpa_missing && state.model_check.is_ok() {
             Some((
@@ -1587,14 +1656,14 @@ impl Workspace {
                 "输入文字",
                 "edit",
                 "写好脚本后即可生成音频。".into(),
-                DeliveryAction::Edit,
+                DeliveryAction::FocusScript,
             ))
         } else if state.script.as_ref().is_some_and(Result::is_err) {
             Some((
                 "修改脚本",
                 "edit",
                 "请修正脚本中的格式问题。".into(),
-                DeliveryAction::Edit,
+                DeliveryAction::FocusScript,
             ))
         } else if state.model_check.is_err() {
             Some((
@@ -1653,7 +1722,11 @@ impl Workspace {
         let can_regenerate =
             current_result && matches!(action, Some((_, _, _, DeliveryAction::Generate)));
         let action = action.filter(|_| !can_regenerate);
-        let status = state.status.clone();
+        let status = if state.composing {
+            Some("确认输入法候选文字后可生成。".into())
+        } else {
+            state.status.clone()
+        };
         let progress = sherpa_install
             .as_ref()
             .map(|(title, ratio)| (title.clone(), *ratio))
@@ -1706,6 +1779,12 @@ impl Workspace {
             .bg(theme_color(PANEL))
             .border_t_1()
             .border_color(theme_color(LINE))
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("3. 生成与交付"),
+            )
             .children(
                 progress
                     .as_ref()
@@ -1846,7 +1925,9 @@ impl Workspace {
                                 !current_result,
                                 cx,
                                 move |this, window, cx| match action {
-                                    DeliveryAction::Edit => this.edit_speech_text(window, cx),
+                                    DeliveryAction::FocusScript => {
+                                        this.focus_speech_script(window, cx)
+                                    }
                                     DeliveryAction::Install => this.install_speech_model(cx),
                                     DeliveryAction::InstallSherpaRuntime => {
                                         this.start_sherpa_runtime_install(cx)

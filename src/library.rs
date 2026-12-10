@@ -44,9 +44,9 @@ pub use asr::{
 pub use export::Exporter;
 pub(crate) use subtitles::generation as subtitle_generation;
 pub use subtitles::{
-    MAX_SUBTITLE_SEGMENTS, SeparatedAudio, SubtitleDelivery, SubtitleEdit, SubtitleFormat,
-    SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle, list_subtitles,
-    load_subtitle, prepare_subtitle_media,
+    MAX_SUBTITLE_SEGMENTS, PreparedMedia, SeparatedAudio, SubtitleDelivery, SubtitleEdit,
+    SubtitleFormat, SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle,
+    list_subtitles, load_subtitle, prepare_subtitle_media,
 };
 pub(crate) use subtitles::{SubtitleWriteError, delete_subtitle_if_present, subtitle_paths};
 
@@ -191,6 +191,7 @@ pub struct Library {
     root_offline: bool,
     meta_cache: Arc<MetaCache>,
     scan_revision: u64,
+    visible_revision: u64,
     recommended_order: HashMap<String, usize>,
     extra_prefs: Map<String, Value>,
     preference_write: Option<PreferenceWrite>,
@@ -313,6 +314,7 @@ impl Library {
             root_offline: scanned.all_offline,
             meta_cache,
             scan_revision: 0,
+            visible_revision: 0,
             recommended_order: HashMap::new(),
             extra_prefs,
             preference_write: None,
@@ -510,6 +512,10 @@ impl Library {
         self.snapshot.song(key)
     }
 
+    pub fn visible_revision(&self) -> u64 {
+        self.visible_revision
+    }
+
     pub fn visible(&self, filter: &LibraryFilter, query: &str) -> Vec<Song> {
         let favorites: HashSet<&str> = self.prefs.favorites.iter().map(String::as_str).collect();
         let mut songs = filter_songs(
@@ -549,6 +555,7 @@ impl Library {
             .enumerate()
             .map(|(index, song)| (song.key, index))
             .collect();
+        self.visible_revision = self.visible_revision.wrapping_add(1);
     }
 
     pub fn rescan(&mut self) -> Vec<String> {
@@ -599,6 +606,7 @@ impl Library {
             .scanned_at_ms
             .max(self.snapshot.scanned_at_ms);
         self.snapshot = scanned.snapshot;
+        self.visible_revision = self.visible_revision.wrapping_add(1);
         self.snapshot.warnings.clone()
     }
 
@@ -661,6 +669,7 @@ impl Library {
             &now_online,
         );
         self.snapshot = next.snapshot;
+        self.visible_revision = self.visible_revision.wrapping_add(1);
         self.folder_statuses = next.statuses;
         self.song_folders = next.song_folders;
         self.root = primary_root(&self.folders, &self.folder_statuses);
@@ -830,15 +839,16 @@ impl Library {
     }
 
     pub fn toggle_favorite(&mut self, key: &str) -> Result<bool, String> {
-        if let Some(index) = self.prefs.favorites.iter().position(|item| item == key) {
+        let added = if let Some(index) = self.prefs.favorites.iter().position(|item| item == key) {
             self.prefs.favorites.remove(index);
-            self.persist_prefs()?;
-            Ok(false)
+            false
         } else {
             self.prefs.favorites.push(key.to_owned());
-            self.persist_prefs()?;
-            Ok(true)
-        }
+            true
+        };
+        self.visible_revision = self.visible_revision.wrapping_add(1);
+        self.persist_prefs()?;
+        Ok(added)
     }
 
     pub fn set_volume(&mut self, volume: f32) -> Result<(), String> {
@@ -934,7 +944,10 @@ impl Library {
     }
 
     pub fn set_sort(&mut self, sort: SortBy) -> Result<(), String> {
-        self.prefs.sort_by = sort;
+        if self.prefs.sort_by != sort {
+            self.prefs.sort_by = sort;
+            self.visible_revision = self.visible_revision.wrapping_add(1);
+        }
         self.persist_prefs()
     }
 
@@ -1069,6 +1082,59 @@ impl Library {
             removed: Vec::new(),
             report: Some(report),
         }
+    }
+
+    pub fn import_subtitle_media(
+        &mut self,
+        folder_id: &str,
+        category: &str,
+        media: PreparedMedia,
+    ) -> (Mutation, Vec<String>) {
+        let previous: HashSet<_> = self
+            .snapshot
+            .songs
+            .iter()
+            .map(|song| song.key.clone())
+            .collect();
+        let mut mutation = if media.sources.is_empty() {
+            Mutation {
+                message: String::new(),
+                changes: Vec::new(),
+                removed: Vec::new(),
+                report: Some(bgm_core::BatchReport::default()),
+            }
+        } else {
+            self.import_to_folder(folder_id, category, &media.sources)
+        };
+        if let Some(report) = &mut mutation.report {
+            report.total += media.failures.len();
+            report.failed += media.failures.len();
+            report.messages.extend(media.failures.iter().cloned());
+            report.failures.extend(media.failures);
+            mutation.message = format_report(report);
+        }
+        let added = if mutation
+            .report
+            .as_ref()
+            .is_some_and(|report| report.succeeded > 0)
+        {
+            self.snapshot
+                .songs
+                .iter()
+                .filter(|song| {
+                    song.category == category
+                        && !previous.contains(&song.key)
+                        && self
+                            .song_folders
+                            .get(&song.key)
+                            .is_some_and(|id| id == folder_id)
+                })
+                .map(|song| song.key.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (mutation, added)
     }
 
     pub fn update_track(
@@ -1807,26 +1873,19 @@ pub fn config_dir() -> PathBuf {
         .join("tfy-bgm-gpui")
 }
 
-/// 曲库根目录解析，优先级与主线一致：
-/// 环境变量 → 用户自选目录 → 开发仓库 `bgm/`（仅 debug）→ 外置曲库。
+/// 新配置的曲库根目录解析：环境目录、用户自选目录、调试曲库、用户数据目录。
 fn resolve_root(prefs: &Prefs) -> (PathBuf, LibrarySource, Vec<String>) {
-    let exe = env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .map(|dir| dir.join(LIBRARY_DIR_NAME));
-    let cwd = env::current_dir()
-        .ok()
-        .map(|dir| dir.join(LIBRARY_DIR_NAME));
-    let bundled = if cfg!(debug_assertions) {
-        dev_bundled_root()
-    } else {
-        None
-    };
     resolve_root_candidates(
-        env::var_os(LIBRARY_ENV_VAR).map(PathBuf::from),
+        env::var_os(LIBRARY_ENV_VAR)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from),
         prefs.library_dir.as_deref().map(PathBuf::from),
-        bundled,
-        [exe, cwd, Some(config_dir().join(LIBRARY_DIR_NAME))],
+        if cfg!(debug_assertions) {
+            dev_bundled_root()
+        } else {
+            None
+        },
+        config_dir().join(LIBRARY_DIR_NAME),
     )
 }
 
@@ -1834,7 +1893,7 @@ fn resolve_root_candidates(
     from_env: Option<PathBuf>,
     custom: Option<PathBuf>,
     bundled: Option<PathBuf>,
-    [exe_root, cwd_root, config_root]: [Option<PathBuf>; 3],
+    fallback: PathBuf,
 ) -> (PathBuf, LibrarySource, Vec<String>) {
     let mut warnings = Vec::new();
     if let Some(path) = from_env {
@@ -1851,7 +1910,7 @@ fn resolve_root_candidates(
             return (absolute(path), LibrarySource::Custom, warnings);
         }
         warnings.push(format!(
-            "自定义曲库目录不存在，已回退到外置曲库：{}",
+            "自定义曲库目录不存在，已回退到默认曲库：{}",
             path.display()
         ));
     }
@@ -1859,31 +1918,15 @@ fn resolve_root_candidates(
         return (absolute(root), LibrarySource::Bundled, warnings);
     }
 
-    if let Some(root) = [&exe_root, &cwd_root, &config_root]
-        .into_iter()
-        .flatten()
-        .find(|root| root.is_dir())
+    if let Err(error) =
+        fs::create_dir_all(&fallback).and_then(|()| tempfile::tempfile_in(&fallback).map(drop))
     {
-        return (absolute(root.clone()), LibrarySource::External, warnings);
+        warnings.push(format!(
+            "默认曲库目录 {} 不可写：{error}。可通过「音乐文件夹」选择其他位置。",
+            fallback.display()
+        ));
     }
-
-    for root in [&exe_root, &config_root].into_iter().flatten() {
-        match fs::create_dir_all(root) {
-            Ok(()) => return (absolute(root.clone()), LibrarySource::External, warnings),
-            Err(error) => {
-                warnings.push(format!("无法创建外置曲库目录 {}：{error}", root.display()))
-            }
-        }
-    }
-
-    let fallback = exe_root
-        .or(cwd_root)
-        .or(config_root)
-        .unwrap_or_else(|| PathBuf::from(LIBRARY_DIR_NAME));
-    warnings.push(format!(
-        "未找到可用的曲库目录，请在程序同级创建 {LIBRARY_DIR_NAME}/，或通过「切换曲库目录」选择文件夹"
-    ));
-    (fallback, LibrarySource::External, warnings)
+    (absolute(fallback), LibrarySource::External, warnings)
 }
 
 fn ensure_category_dirs(root: &Path, categories: &[bgm_core::Category]) -> Vec<String> {
@@ -3342,7 +3385,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_v4_preferences_preserve_authoritative_fields_and_migrate_v1() {
+    fn shared_preferences_preserve_authoritative_fields_and_migrate_v1() {
         let directory = tempfile::tempdir().unwrap();
         let config = directory.path().join("config");
         let music = directory.path().join("music");
@@ -3366,6 +3409,7 @@ mod tests {
         assert_eq!(library.prefs.ui_font, "PingFang SC");
         assert!(library.prefs.export_scene.is_empty());
         assert_eq!(library.prefs.version, bgm_core::prefs::PREFS_VERSION);
+        assert!(library.prefs.subtitle_separation_enabled);
         library
             .update_playback_settings(|prefs| {
                 prefs.library_dir = None;
@@ -3373,6 +3417,7 @@ mod tests {
                 prefs.last_asr_model = None;
                 prefs.desktop_lyrics_enabled = false;
                 prefs.crossfade_seconds = 3.5;
+                prefs.subtitle_separation_enabled = false;
             })
             .unwrap();
         let (canonical, warning) = Prefs::load(&saved);
@@ -3387,6 +3432,7 @@ mod tests {
         let shared: Map<String, Value> =
             serde_json::from_value(serde_json::to_value(&canonical).unwrap()).unwrap();
         assert_eq!(shared.len(), 38);
+        assert_eq!(fields["subtitleSeparationEnabled"], false);
         assert!(
             shared
                 .iter()
@@ -3707,16 +3753,14 @@ mod tests {
     }
 
     #[test]
-    fn library_sources_follow_priority_and_can_create_the_external_fallback() {
+    fn library_sources_follow_priority_and_create_the_user_default() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         let env = root.join("env");
         let custom = root.join("custom");
         let bundled = root.join("bundled");
-        let exe = root.join("exe");
-        let cwd = root.join("cwd");
-        let config = root.join("config");
-        for candidate in [&env, &custom, &bundled, &exe, &cwd] {
+        let config = root.join("config/bgm");
+        for candidate in [&env, &custom, &bundled] {
             fs::create_dir(candidate).unwrap();
         }
         let resolve = || {
@@ -3724,27 +3768,32 @@ mod tests {
                 Some(env.clone()),
                 Some(custom.clone()),
                 Some(bundled.clone()),
-                [Some(exe.clone()), Some(cwd.clone()), Some(config.clone())],
+                config.clone(),
             )
         };
         for (expected, source) in [
             (&env, LibrarySource::Env),
             (&custom, LibrarySource::Custom),
             (&bundled, LibrarySource::Bundled),
-            (&exe, LibrarySource::External),
-            (&cwd, LibrarySource::External),
         ] {
             let (found, kind, _) = resolve();
             assert_eq!(found, *expected);
             assert_eq!(kind, source);
             fs::remove_dir(expected).unwrap();
         }
-        fs::write(&exe, b"blocks external directory creation").unwrap();
         let (found, kind, warnings) = resolve();
         assert_eq!(found, config);
         assert_eq!(kind, LibrarySource::External);
         assert!(config.is_dir());
-        assert_eq!(warnings.len(), 3);
+        assert_eq!(warnings.len(), 2);
+
+        fs::remove_dir(&config).unwrap();
+        fs::write(&config, b"file already exists").unwrap();
+        let (found, kind, warnings) = resolve();
+        assert_eq!(found, config);
+        assert_eq!(kind, LibrarySource::External);
+        assert!(warnings.iter().any(|warning| warning.contains("不可写")));
+        assert_eq!(fs::read(config).unwrap(), b"file already exists");
     }
 
     #[test]
@@ -3872,6 +3921,51 @@ mod tests {
                 to: "gufeng/track0".into()
             }]
         );
+    }
+
+    #[test]
+    fn visible_revision_changes_for_preferences_reorder_and_applied_scan() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let category = root.join("epic");
+        fs::create_dir_all(&category).unwrap();
+        fs::write(category.join("one.wav"), []).unwrap();
+        fs::write(category.join("two.wav"), []).unwrap();
+        let mut library = Library::open_in(temp.path().join("config"), |_| {
+            (root, LibrarySource::Custom, Vec::new())
+        });
+
+        let initial = library.visible_revision();
+        library.reorder_song("epic/one", "epic/two");
+        let reordered = library.visible_revision();
+        assert_ne!(reordered, initial);
+        assert_eq!(library.visible(&LibraryFilter::All, "")[0].key, "epic/two");
+
+        library.toggle_favorite("epic/one").unwrap();
+        let favorited = library.visible_revision();
+        assert_ne!(favorited, reordered);
+        assert_eq!(
+            library.visible(&LibraryFilter::Favorites, "")[0].key,
+            "epic/one"
+        );
+
+        library.set_sort(SortBy::Name).unwrap();
+        let sorted = library.visible_revision();
+        assert_ne!(sorted, favorited);
+        assert_eq!(library.visible(&LibraryFilter::All, "")[0].key, "epic/one");
+
+        fs::write(category.join("new.wav"), []).unwrap();
+        let (revision, snapshot) = library.watch_scan().run().unwrap();
+        assert_eq!(library.visible_revision(), sorted);
+        library.apply_watch_scan(revision, snapshot).unwrap();
+        let applied = library.visible_revision();
+        assert_ne!(applied, sorted);
+        assert_eq!(
+            library.visible(&LibraryFilter::All, "new")[0].key,
+            "epic/new"
+        );
+        library.rescan();
+        assert_ne!(library.visible_revision(), applied);
     }
 
     #[test]
@@ -4038,6 +4132,71 @@ mod tests {
         );
         assert!(!wrong.exists());
     }
+    #[test]
+    fn subtitle_media_import_preserves_sources_and_reports_partial_success() {
+        let Some(ffmpeg) = bgm_core::loudness::ffmpeg_path() else {
+            return;
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let music = fixture.path().join("music");
+        fs::create_dir(&music).unwrap();
+        let wav = fixture.path().join("spoken.wav");
+        let video = fixture.path().join("clip.mp4");
+        let invalid = fixture.path().join("silent.mp4");
+        let tone = "sine=frequency=440:sample_rate=48000:duration=0.2";
+        assert!(
+            std::process::Command::new(&ffmpeg)
+                .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", tone])
+                .arg(&wav)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            std::process::Command::new(&ffmpeg)
+                .args([
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=size=32x32:duration=0.2",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    tone,
+                    "-c:v",
+                    "mpeg4",
+                    "-c:a",
+                    "aac"
+                ])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(&invalid, b"invalid container").unwrap();
+        let original = fs::read(&video).unwrap();
+        let mut library = Library::open_in(fixture.path().join("config"), |_| {
+            (music.clone(), LibrarySource::External, Vec::new())
+        });
+        let folder_id = library.folders()[0].id.clone();
+        let media = prepare_subtitle_media(&[wav.clone(), video.clone(), invalid.clone()]).unwrap();
+        let (mutation, keys) = library.import_subtitle_media(&folder_id, "epic", media);
+        let report = mutation.report.unwrap();
+        assert_eq!((report.total, report.succeeded, report.failed), (3, 2, 1));
+        assert!(report.failures[0].contains("silent.mp4"));
+        assert_eq!(keys, ["epic/clip", "epic/spoken"]);
+        assert_eq!(
+            fs::read(music.join("epic/spoken.wav")).unwrap(),
+            fs::read(wav).unwrap()
+        );
+        assert!(fs::metadata(music.join("epic/clip.m4a")).unwrap().len() > 44);
+        assert_eq!(fs::read(video).unwrap(), original);
+        assert_eq!(fs::read(invalid).unwrap(), b"invalid container");
+    }
+
     #[test]
     fn imports_scans_and_updates_metadata_across_five_formats() {
         let Some(ffmpeg) = bgm_core::loudness::ffmpeg_path() else {

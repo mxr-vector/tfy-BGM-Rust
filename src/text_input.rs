@@ -1,19 +1,32 @@
-//! 基于 GPUI `examples/input.rs` 的单行文本框，支持输入法组合文本。
+//! 基于 GPUI `examples/input.rs` 的文本输入，支持输入法组合文本。
+
+mod history;
+mod multiline;
 
 use std::ops::Range;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
-    SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, fill, point, prelude::*,
-    px, relative,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ScrollWheelEvent,
+    ShapedLine, SharedString, Style, Subscription, TextRun, UTF16Selection, UnderlineStyle, Window,
+    fill, point, prelude::*, px, relative,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::design::{ACCENT, BG, LINE, MUTED, TEXT, theme_color};
+
 use crate::actions::{
-    Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight,
+    Backspace, Copy, Cut, Delete, End, Home, InsertNewline, Left, MoveTextDown, MoveTextUp, Paste,
+    RedoScript, Right, SelectAll, SelectLeft, SelectRight, SelectTextDown, SelectTextUp,
+    UndoScript,
 };
+
+struct EditSnapshot {
+    content: SharedString,
+    selection: Range<usize>,
+    reversed: bool,
+}
 
 pub struct TextField {
     focus_handle: FocusHandle,
@@ -26,6 +39,10 @@ pub struct TextField {
     last_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
     is_selecting: bool,
+    multiline: Option<multiline::Viewport>,
+    composition: Option<EditSnapshot>,
+    history: Option<history::History>,
+    blur_subscription: Option<Subscription>,
 }
 
 impl TextField {
@@ -41,7 +58,18 @@ impl TextField {
             last_bounds: None,
             scroll_x: px(0.),
             is_selecting: false,
+            multiline: None,
+            composition: None,
+            history: None,
+            blur_subscription: None,
         }
+    }
+
+    pub fn multiline(cx: &mut Context<Self>, placeholder: impl Into<SharedString>) -> Self {
+        let mut field = Self::new(cx, placeholder);
+        field.multiline = Some(multiline::Viewport::default());
+        field.history = Some(history::History::default());
+        field
     }
 
     pub fn text(&self) -> &str {
@@ -49,12 +77,172 @@ impl TextField {
     }
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        let text = sanitize(&text.into());
+        let text = self.normalize(&text.into());
         self.content = text.into();
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         self.marked_range = None;
+        self.composition = None;
+        if let Some(history) = &mut self.history {
+            *history = history::History::default();
+        }
+        if let Some(viewport) = &mut self.multiline {
+            *viewport = multiline::Viewport::default();
+        }
         cx.notify();
+    }
+
+    pub fn cancel_composition(&mut self, cx: &mut Context<Self>) {
+        if let Some(composition) = self.composition.take() {
+            self.content = composition.content;
+            self.selected_range = composition.selection;
+            self.selection_reversed = composition.reversed;
+            self.marked_range = None;
+            self.reveal_caret();
+            cx.notify();
+        }
+    }
+
+    fn normalize(&self, text: &str) -> String {
+        if self.multiline.is_some() {
+            text.replace("\r\n", "\n").replace('\r', "\n")
+        } else {
+            text.replace(['\n', '\r'], "")
+        }
+    }
+
+    fn text_runs(&self, text: &str, font: &gpui::Font, color: Hsla) -> Vec<TextRun> {
+        let run = TextRun {
+            len: text.len(),
+            font: font.clone(),
+            color: color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        if let Some(marked_range) = self.marked_range.as_ref() {
+            vec![
+                TextRun {
+                    len: marked_range.start,
+                    ..run.clone()
+                },
+                TextRun {
+                    len: marked_range.end - marked_range.start,
+                    underline: Some(UnderlineStyle {
+                        color: Some(run.color),
+                        thickness: px(1.0),
+                        wavy: false,
+                    }),
+                    ..run.clone()
+                },
+                TextRun {
+                    len: text.len() - marked_range.end,
+                    ..run
+                },
+            ]
+            .into_iter()
+            .filter(|run| run.len > 0)
+            .collect()
+        } else {
+            vec![run]
+        }
+    }
+
+    fn reveal_caret(&mut self) {
+        if let Some(viewport) = &mut self.multiline {
+            viewport.reveal_caret();
+        }
+    }
+
+    fn snapshot(&self) -> EditSnapshot {
+        EditSnapshot {
+            content: self.content.clone(),
+            selection: self.selected_range.clone(),
+            reversed: self.selection_reversed,
+        }
+    }
+
+    fn record_edit(&mut self, before: Option<EditSnapshot>) {
+        if let (Some(history), Some(before)) = (&mut self.history, before) {
+            history.record(
+                before,
+                &self.content,
+                self.selected_range.clone(),
+                self.selection_reversed,
+            );
+        }
+    }
+
+    fn undo(&mut self, _: &UndoScript, _: &mut Window, cx: &mut Context<Self>) {
+        self.apply_history(true, cx);
+    }
+
+    fn redo(&mut self, _: &RedoScript, _: &mut Window, cx: &mut Context<Self>) {
+        self.apply_history(false, cx);
+    }
+
+    fn apply_history(&mut self, undo: bool, cx: &mut Context<Self>) {
+        if !self.has_marked_text()
+            && let Some((content, selection, reversed)) = self
+                .history
+                .as_mut()
+                .and_then(|history| history.apply(&self.content, undo))
+        {
+            self.content = content;
+            self.selected_range = selection;
+            self.selection_reversed = reversed;
+            self.reveal_caret();
+            cx.notify();
+        }
+    }
+
+    fn insert_newline(&mut self, _: &InsertNewline, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_marked_text() {
+            self.replace_text_in_range(None, "\n", window, cx);
+        }
+    }
+
+    fn vertical(&mut self, step: f32, extend: bool, cx: &mut Context<Self>) {
+        let Some((offset, column)) = self
+            .multiline
+            .as_ref()
+            .and_then(|viewport| viewport.step_vertical(self.cursor_offset(), step, &self.content))
+        else {
+            return;
+        };
+        if extend {
+            self.select_to(offset, cx);
+        } else {
+            self.move_to(offset, cx);
+        }
+        if let Some(viewport) = &mut self.multiline {
+            viewport.preferred_x = Some(column);
+        }
+    }
+
+    fn up(&mut self, _: &MoveTextUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(-1., false, cx);
+    }
+
+    fn down(&mut self, _: &MoveTextDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(1., false, cx);
+    }
+
+    fn select_up(&mut self, _: &SelectTextUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(-1., true, cx);
+    }
+
+    fn select_down(&mut self, _: &SelectTextDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(1., true, cx);
+    }
+
+    fn scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(bounds), Some(viewport)) = (self.last_bounds, &mut self.multiline)
+            && viewport.scroll(event, bounds)
+        {
+            cx.stop_propagation();
+            cx.notify();
+        }
     }
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
@@ -95,11 +283,30 @@ impl TextField {
     }
 
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, cx);
+        let start = self
+            .multiline
+            .as_ref()
+            .and_then(|_| {
+                self.content[..self.cursor_offset()]
+                    .rfind('\n')
+                    .map(|offset| offset + 1)
+            })
+            .unwrap_or(0);
+        self.move_to(start, cx);
     }
 
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.content.len(), cx);
+        let cursor = self.cursor_offset();
+        let end = self
+            .multiline
+            .as_ref()
+            .and_then(|_| {
+                self.content[cursor..]
+                    .find('\n')
+                    .map(|offset| offset + cursor)
+            })
+            .unwrap_or(self.content.len());
+        self.move_to(end, cx);
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
@@ -118,7 +325,7 @@ impl TextField {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &sanitize(&text), window, cx);
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -142,9 +349,12 @@ impl TextField {
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.multiline.is_some() {
+            window.focus(&self.focus_handle);
+        }
         self.is_selecting = true;
         if event.click_count >= 3 {
             self.selected_range = 0..self.content.len();
@@ -208,6 +418,7 @@ impl TextField {
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
+        self.reveal_caret();
         cx.notify();
     }
 
@@ -222,6 +433,12 @@ impl TextField {
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
+        }
+        if let (Some(viewport), Some(bounds)) = (&self.multiline, self.last_bounds) {
+            return viewport
+                .index_at(position, bounds, &self.content)
+                .unwrap_or(self.cursor_offset())
+                .min(self.content.len());
         }
         let (Some(bounds), Some(line)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
@@ -246,6 +463,7 @@ impl TextField {
             self.selection_reversed = !self.selection_reversed;
             self.selected_range = self.selected_range.end..self.selected_range.start;
         }
+        self.reveal_caret();
         cx.notify();
     }
 
@@ -288,10 +506,6 @@ impl TextField {
             .find_map(|(index, _)| (index > offset).then_some(index))
             .unwrap_or(self.content.len())
     }
-}
-
-fn sanitize(text: &str) -> String {
-    text.replace(['\n', '\r'], "")
 }
 
 fn utf8_offset_from_utf16(text: &str, offset: usize) -> usize {
@@ -353,8 +567,12 @@ impl EntityInputHandler for TextField {
             .map(|range| self.range_to_utf16(range))
     }
 
-    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.marked_range = None;
+    fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.composition.take();
+        if self.marked_range.take().is_some() {
+            self.record_edit(before);
+            cx.notify();
+        }
     }
 
     fn replace_text_in_range(
@@ -364,7 +582,11 @@ impl EntityInputHandler for TextField {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let new_text = sanitize(new_text);
+        let before = self
+            .composition
+            .take()
+            .or_else(|| self.history.as_ref().map(|_| self.snapshot()));
+        let new_text = self.normalize(new_text);
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -374,7 +596,10 @@ impl EntityInputHandler for TextField {
             (self.content[0..range.start].to_owned() + &new_text + &self.content[range.end..])
                 .into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
-        self.marked_range.take();
+        self.marked_range = None;
+        self.selection_reversed = false;
+        self.record_edit(before);
+        self.reveal_caret();
         cx.notify();
     }
 
@@ -386,7 +611,16 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let new_text = sanitize(new_text);
+        let new_text = self.normalize(new_text);
+        if self.multiline.is_some() {
+            if new_text.is_empty() && self.composition.is_some() {
+                self.cancel_composition(cx);
+                return;
+            }
+            if self.composition.is_none() && !new_text.is_empty() {
+                self.composition = Some(self.snapshot());
+            }
+        }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -403,6 +637,8 @@ impl EntityInputHandler for TextField {
         self.selected_range = new_selected_range_utf16
             .map(|selection| marked_selection(range.start, &new_text, selection))
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
+        self.selection_reversed = false;
+        self.reveal_caret();
         cx.notify();
     }
 
@@ -413,8 +649,11 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let last_layout = self.last_layout.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
+        if let Some(viewport) = &self.multiline {
+            return viewport.ime_bounds(range, bounds);
+        }
+        let last_layout = self.last_layout.as_ref()?;
         Some(Bounds::from_corners(
             point(
                 (bounds.left() + last_layout.x_for_index(range.start) - self.scroll_x)
@@ -435,7 +674,13 @@ impl EntityInputHandler for TextField {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
-        let line_point = self.last_bounds?.localize(&point)?;
+        let bounds = self.last_bounds?;
+        let line_point = bounds.localize(&point)?;
+        if let Some(viewport) = &self.multiline {
+            return viewport
+                .index_at(point, bounds, &self.content)
+                .map(|index| self.offset_to_utf16(index));
+        }
         let last_layout = self.last_layout.as_ref()?;
         if last_layout.text != self.content {
             return Some(0);
@@ -511,40 +756,7 @@ impl Element for TextElement {
         } else {
             (content, style.color)
         };
-        let run = TextRun {
-            len: display_text.len(),
-            font: style.font(),
-            color: text_color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let runs = if let Some(marked_range) = input.marked_range.as_ref() {
-            vec![
-                TextRun {
-                    len: marked_range.start,
-                    ..run.clone()
-                },
-                TextRun {
-                    len: marked_range.end - marked_range.start,
-                    underline: Some(UnderlineStyle {
-                        color: Some(run.color),
-                        thickness: px(1.0),
-                        wavy: false,
-                    }),
-                    ..run.clone()
-                },
-                TextRun {
-                    len: display_text.len() - marked_range.end,
-                    ..run
-                },
-            ]
-            .into_iter()
-            .filter(|run| run.len > 0)
-            .collect()
-        } else {
-            vec![run]
-        };
+        let runs = input.text_runs(&display_text, &style.font(), text_color);
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window
             .text_system()
@@ -638,12 +850,26 @@ impl Element for TextElement {
 }
 
 impl gpui::Render for TextField {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        let multiline = self.multiline.is_some();
+        if multiline && self.blur_subscription.is_none() {
+            self.blur_subscription = Some(cx.on_blur(&self.focus_handle, window, |this, _, cx| {
+                this.cancel_composition(cx)
+            }));
+        }
         gpui::div()
-            .id("text-field")
+            .id(if multiline {
+                "speech-script-area"
+            } else {
+                "text-field"
+            })
             .w_full()
             .min_w(px(0.))
-            .key_context("TextInput")
+            .key_context(if multiline {
+                "TextInput ScriptInput"
+            } else {
+                "TextInput"
+            })
             .track_focus(&self.focus_handle)
             .tab_index(0)
             .cursor(CursorStyle::IBeam)
@@ -665,15 +891,38 @@ impl gpui::Render for TextField {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .line_height(px(22.))
             .text_size(px(14.))
-            .child(
-                gpui::div()
-                    .h(px(28.))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .overflow_hidden()
-                    .child(TextElement { input: cx.entity() }),
-            )
+            .when(multiline, |field| {
+                field
+                    .px_4()
+                    .py_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme_color(LINE))
+                    .bg(theme_color(BG))
+                    .text_color(theme_color(TEXT))
+                    .hover(|style| style.border_color(theme_color(MUTED)))
+                    .focus(|style| style.border_color(theme_color(ACCENT)))
+                    .on_action(cx.listener(Self::insert_newline))
+                    .on_action(cx.listener(Self::undo))
+                    .on_action(cx.listener(Self::redo))
+                    .on_action(cx.listener(Self::up))
+                    .on_action(cx.listener(Self::down))
+                    .on_action(cx.listener(Self::select_up))
+                    .on_action(cx.listener(Self::select_down))
+                    .on_scroll_wheel(cx.listener(Self::scroll))
+                    .child(multiline::element(cx.entity()))
+            })
+            .when(!multiline, |field| {
+                field.child(
+                    gpui::div()
+                        .h(px(28.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .child(TextElement { input: cx.entity() }),
+                )
+            })
     }
 }
 

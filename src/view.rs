@@ -41,9 +41,9 @@ use crate::library::sherpa::{self, RuntimeDownload, RuntimeProgress, RuntimeStag
 use crate::library::{
     AsrSession, DEFAULT_ASR_DOWNLOAD_URL, DEFAULT_MODEL_NAME, DownloadMode, DownloadProgress,
     Exporter, Library, LibraryChange, LibraryFilter, MAX_SUBTITLE_SEGMENTS, ModelCatalog,
-    ModelDownload, Mutation, SeparatedAudio, SubtitleDelivery, SubtitleEdit, SubtitleFormat,
-    SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle, format_report,
-    list_subtitles, load_subtitle, prepare_subtitle_media, remap_scheduled_songs,
+    ModelDownload, Mutation, PreparedMedia, SeparatedAudio, SubtitleDelivery, SubtitleEdit,
+    SubtitleFormat, SubtitleSegment, SubtitleSummary, delete_subtitle, export_subtitle,
+    format_report, list_subtitles, load_subtitle, prepare_subtitle_media, remap_scheduled_songs,
 };
 use crate::library::{separation, subtitle_generation};
 use crate::lyrics::{self, PlaybackSample};
@@ -203,8 +203,13 @@ struct SegmentEditor {
     title: String,
     draft: Vec<SubtitleSegment>,
     selected: Option<usize>,
-    message: Option<String>,
+    message: Option<SegmentEditorMessage>,
     saving: bool,
+}
+
+enum SegmentEditorMessage {
+    InvalidFields,
+    Operation(String),
 }
 
 /// 节目单编辑草稿；节目名称与时间范围放在独立的 TextField 实体里，歌曲时间与列表平行。
@@ -355,6 +360,7 @@ pub struct Workspace {
     asr_text: Option<String>,
     separating: HashSet<String>,
     subtitle_progress: Option<(String, String)>,
+    subtitle_control: Option<Arc<subtitle_generation::Control>>,
     subtitle_feedback: Option<(String, String)>,
     api_token_field: Entity<TextField>,
     api_cors_field: Entity<TextField>,
@@ -364,6 +370,7 @@ pub struct Workspace {
     font_filter: Entity<TextField>,
     _observe_font_filter: Subscription,
     settings_feedback: Option<String>,
+    output_feedback: Option<Result<String, String>>,
     settings_focus: FocusHandle,
     dialog_focus: FocusHandle,
     picker_focus: FocusHandle,
@@ -401,6 +408,7 @@ pub struct Workspace {
     subtitle_catalog: SubtitleCatalog,
     subtitle_media_import: Option<SubtitleMediaImport>,
     segment_fields: [Entity<TextField>; 3],
+    _observe_segment_fields: [Subscription; 3],
     song_scroll: gpui::UniformListScrollHandle,
     queue_scroll: gpui::UniformListScrollHandle,
     schedule_scroll: gpui::ScrollHandle,
@@ -461,11 +469,13 @@ pub struct Workspace {
     record_play_on_resume: bool,
     scheduler: Scheduler,
     last_tick: Instant,
+    last_poll_redraw: Instant,
     scheduler_now: Option<DateTime<Local>>,
     watcher: Option<LibraryWatcher>,
     watch_scanning: bool,
     last_fallback: Instant,
     visible: Vec<Song>,
+    visible_stamp: Option<(u64, LibraryFilter, String)>,
 }
 
 impl Workspace {
@@ -508,6 +518,15 @@ impl Workspace {
         let dialog_field = cx.new(|cx| TextField::new(cx, "输入名称"));
         let segment_fields = ["开始时间（秒）", "结束时间（秒）", "字幕文本"]
             .map(|placeholder| cx.new(|cx| TextField::new(cx, placeholder)));
+        let observe_segment_fields = segment_fields.each_ref().map(|field| {
+            cx.observe(field, |this, _, cx| {
+                if this.subtitle_catalog.editor.as_ref().is_some_and(|editor| {
+                    matches!(editor.message, Some(SegmentEditorMessage::InvalidFields))
+                }) {
+                    cx.notify();
+                }
+            })
+        });
         let category_detail_field = cx.new(|cx| TextField::new(cx, "留空使用默认值"));
         let loop_start_field = cx.new(|cx| TextField::new(cx, "例如 12.5"));
         let loop_end_field = cx.new(|cx| TextField::new(cx, "例如 32.5"));
@@ -532,6 +551,9 @@ impl Workspace {
             this.desktop_lyrics.quitting = true;
             this.save_lyrics_window_size();
             if let Err(error) = this.library.flush_preferences() {
+                eprintln!("{error}");
+            }
+            if let Err(error) = this.speech_tools.flush_draft() {
                 eprintln!("{error}");
             }
             async {}
@@ -578,11 +600,18 @@ impl Workspace {
                             })
                         });
                         this.poll_wallpaper(cx);
+                        // The library only needs the bottom transport position. Keep playback
+                        // polling and lyric rendering at their usual cadence.
+                        let redraw_position = (this.playing || this.position != position)
+                            && (this.view != AppView::Library
+                                || this.now_playing_open
+                                || this.last_poll_redraw.elapsed() >= Duration::from_millis(80));
                         if prefs_error.is_some()
-                            || this.playing
-                            || this.position != position
-                            || was_playing
+                            || redraw_position
+                            || this.position < position
+                            || this.playing != was_playing
                             || was_loading
+                            || this.loading.is_some()
                             || second_elapsed
                             || outputs_changed
                             || api_changed
@@ -591,6 +620,7 @@ impl Workspace {
                             || model_download_changed
                             || sherpa_download_changed
                         {
+                            this.last_poll_redraw = Instant::now();
                             cx.notify();
                         }
                     })
@@ -646,6 +676,7 @@ impl Workspace {
             asr_text: None,
             separating: HashSet::new(),
             subtitle_progress: None,
+            subtitle_control: None,
             subtitle_feedback: None,
             api_token_field,
             api_cors_field,
@@ -655,6 +686,7 @@ impl Workspace {
             font_filter,
             _observe_font_filter: observe_font_filter,
             settings_feedback: None,
+            output_feedback: None,
             settings_focus: cx.focus_handle(),
             dialog_focus: cx.focus_handle(),
             picker_focus: cx.focus_handle(),
@@ -692,6 +724,7 @@ impl Workspace {
             subtitle_catalog: SubtitleCatalog::default(),
             subtitle_media_import: None,
             segment_fields,
+            _observe_segment_fields: observe_segment_fields,
             song_scroll: Default::default(),
             queue_scroll: Default::default(),
             schedule_scroll: Default::default(),
@@ -752,11 +785,13 @@ impl Workspace {
             record_play_on_resume: false,
             scheduler: Scheduler::default(),
             last_tick: Instant::now(),
+            last_poll_redraw: Instant::now(),
             scheduler_now: None,
             watcher,
             watch_scanning: false,
             last_fallback: Instant::now(),
             visible: Vec::new(),
+            visible_stamp: None,
         };
         let now = Self::local_now();
         workspace.scheduler_now = Some(now);
@@ -1195,7 +1230,7 @@ impl Workspace {
                 let title = self.dialog_field.read(cx).text().trim().to_owned();
                 self.library
                     .update_track(&key, &title, &category)
-                    .map(|mutation| self.apply_mutation(mutation))
+                    .map(|mutation| self.apply_mutation(mutation, cx))
             }
             Dialog::NewCategory => {
                 let name = self.dialog_field.read(cx).text().trim().to_owned();
@@ -1219,12 +1254,15 @@ impl Workspace {
                     })
             }
             Dialog::Loop { key } => self.save_loop_from_editor(&key, cx),
-            Dialog::FileReport { .. } => Ok(()),
+            Dialog::FileReport { .. } => {
+                self.dialog = None;
+                Ok(())
+            }
             Dialog::Move { key, category } => {
                 let res = self.library.move_song(&key, &category);
                 match res {
                     Ok(mutation) => {
-                        self.apply_mutation(mutation);
+                        self.apply_mutation(mutation, cx);
                         Ok(())
                     }
                     Err(error) => Err(error),
@@ -1236,7 +1274,7 @@ impl Workspace {
                         for change in &mutation.changes {
                             self.selected_songs.remove(&change.from);
                         }
-                        self.apply_mutation(mutation);
+                        self.apply_mutation(mutation, cx);
                         Ok(())
                     }
                     Err(error) => Err(error),
@@ -1253,40 +1291,32 @@ impl Workspace {
                     cx.notify();
                     return;
                 };
-                let before: HashSet<String> = if subtitle_media {
-                    self.library
-                        .snapshot
-                        .songs
-                        .iter()
-                        .map(|song| song.key.clone())
-                        .collect()
+                let (mutation, fresh) = if subtitle_media {
+                    // 导入完成后才释放提取音轨的临时目录。
+                    let SubtitleMediaImport { staging, failures } = self
+                        .subtitle_media_import
+                        .take()
+                        .unwrap_or(SubtitleMediaImport {
+                            staging: None,
+                            failures: Vec::new(),
+                        });
+                    self.library.import_subtitle_media(
+                        &folder_id,
+                        &category,
+                        PreparedMedia {
+                            sources: files,
+                            staging,
+                            failures,
+                        },
+                    )
                 } else {
-                    HashSet::new()
+                    (
+                        self.library.import_to_folder(&folder_id, &category, &files),
+                        Vec::new(),
+                    )
                 };
-                let mut mutation = self.library.import_to_folder(&folder_id, &category, &files);
-                // 导入完成后才释放提取音轨的临时目录。
-                let failures = match self.subtitle_media_import.take() {
-                    Some(SubtitleMediaImport { staging, failures }) => {
-                        drop(staging);
-                        failures
-                    }
-                    None => Vec::new(),
-                };
-                if subtitle_media && let Some(report) = mutation.report.as_mut() {
-                    report.total += failures.len();
-                    report.failed += failures.len();
-                    report.failures.extend(failures);
-                }
-                self.apply_mutation(mutation);
+                self.apply_mutation(mutation, cx);
                 if subtitle_media {
-                    let fresh: Vec<String> = self
-                        .library
-                        .snapshot
-                        .songs
-                        .iter()
-                        .map(|song| song.key.clone())
-                        .filter(|key| !before.contains(key))
-                        .collect();
                     for key in fresh.iter().rev() {
                         self.subtitle_catalog.select_track(key.clone());
                     }
@@ -1917,11 +1947,13 @@ impl Workspace {
                                 target,
                                 accompaniment,
                             };
-                            subtitle_generation::generate(request, song, session, progress)
+                            subtitle_generation::generate(request, song, session, progress, None)
                                 .map(Output::Subtitles)
                         } else {
-                            subtitle_generation::generate_direct(records, song, session, progress)
-                                .map(Output::Subtitles)
+                            subtitle_generation::generate_direct(
+                                records, song, session, progress, None,
+                            )
+                            .map(Output::Subtitles)
                         }
                     } else {
                         let (model, target, accompaniment) =
@@ -2896,6 +2928,7 @@ impl Workspace {
             .filter(|song| picker.selected.contains(&song.key))
             .map(|song| song.key.clone())
             .collect();
+        window.focus(&self.focus);
         match picker.purpose {
             PickerPurpose::ReplaceInSchedule(index) => {
                 if let Some(key) = keys.first() {
@@ -2904,7 +2937,6 @@ impl Workspace {
             }
             PickerPurpose::AddToSchedule => self.add_draft_songs(keys, cx),
             PickerPurpose::AddSubtitleTrack => {
-                window.focus(&self.focus);
                 if let Some(key) = keys.into_iter().next() {
                     self.open_subtitle_generation(key, window, cx);
                 }
@@ -3094,12 +3126,15 @@ impl Workspace {
         } = change;
         let removed_count = removed.len();
         let moved_count = moved.len();
-        self.apply_mutation(Mutation {
-            message: String::new(),
-            changes: moved,
-            removed,
-            report: None,
-        });
+        self.apply_mutation(
+            Mutation {
+                message: String::new(),
+                changes: moved,
+                removed,
+                report: None,
+            },
+            cx,
+        );
         self.reconcile_snapshot();
         self.refresh_loop_region();
         let mut notes = Vec::new();
@@ -3125,10 +3160,10 @@ impl Workspace {
 
     // ---------- 曲库写操作 ----------
 
-    fn apply_mutation(&mut self, mutation: Mutation) {
+    fn apply_mutation(&mut self, mutation: Mutation, cx: &mut Context<Self>) {
         self.api_library_dirty = true;
         if let Some(report) = mutation.report {
-            self.show_file_report(mutation.message, report);
+            self.show_file_report(mutation.message, report, cx);
         } else {
             self.notice = mutation.message;
         }
@@ -3189,11 +3224,28 @@ impl Workspace {
         }
     }
 
-    fn show_file_report(&mut self, summary: String, report: bgm_core::BatchReport) {
+    fn show_file_report(
+        &mut self,
+        summary: String,
+        report: bgm_core::BatchReport,
+        cx: &mut Context<Self>,
+    ) {
         self.notice = summary.clone();
         if report.total > 1 || report.skipped > 0 || report.failed > 0 {
             self.dialog_feedback = None;
             self.dialog = Some(Dialog::FileReport { summary, report });
+            if let Some(window) = self.main_window {
+                let owner = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = owner.update(cx, |this, _| {
+                            if matches!(this.dialog, Some(Dialog::FileReport { .. })) {
+                                window.focus(this.active_surface_focus());
+                            }
+                        });
+                    });
+                });
+            }
         }
     }
 
@@ -3471,7 +3523,7 @@ impl Workspace {
                 let result = job.await;
                 this.update(cx, |this, cx| {
                     match result {
-                        Ok(report) => this.show_file_report(format_report(&report), report),
+                        Ok(report) => this.show_file_report(format_report(&report), report, cx),
                         Err(error) => this.notice = error,
                     }
                     cx.notify();
@@ -3518,7 +3570,7 @@ impl Workspace {
             if receiver.await == Ok(0) {
                 this.update(cx, |this, cx| {
                     match this.library.trash_batch(&keys) {
-                        Ok(mutation) => this.apply_mutation(mutation),
+                        Ok(mutation) => this.apply_mutation(mutation, cx),
                         Err(error) => this.notice = error,
                     }
                     cx.notify();
@@ -3991,7 +4043,7 @@ impl Workspace {
         }
         focused
             || self.playlist_tools.any_field_focused(window, cx)
-            || self.speech_tools.any_field_focused(window, cx)
+            || (self.view == AppView::Speech && self.speech_tools.any_field_focused(window, cx))
     }
 
     fn toast_layer(&self) -> Option<gpui::AnyElement> {
@@ -4066,6 +4118,9 @@ impl Workspace {
         self.set_track_page(false);
         self.action_menu = None;
         self.folder_menu = None;
+        if self.view == AppView::Speech && page != AppView::Speech {
+            self.speech_tools.cancel_script_composition(cx);
+        }
         self.view = page;
         if page == AppView::Subtitles {
             self.refresh_sherpa_status();
@@ -4086,7 +4141,17 @@ impl Workspace {
         let topbar = self.topbar(window, cx);
         let main = match self.view {
             AppView::Library => {
-                self.visible = self.library.visible(&self.filter, &self.query);
+                let revision = self.library.visible_revision();
+                if !self
+                    .visible_stamp
+                    .as_ref()
+                    .is_some_and(|(cached, filter, query)| {
+                        *cached == revision && filter == &self.filter && query == &self.query
+                    })
+                {
+                    self.visible = self.library.visible(&self.filter, &self.query);
+                    self.visible_stamp = Some((revision, self.filter.clone(), self.query.clone()));
+                }
                 self.main_column(viewport.height < px(750.), f32::from(viewport.width), cx)
                     .into_any_element()
             }
@@ -4252,7 +4317,11 @@ impl Workspace {
                         self.nav_button(
                             "nav-subtitles",
                             "list-music",
-                            "字幕生成",
+                            if self.subtitle_progress.is_some() {
+                                "字幕处理中"
+                            } else {
+                                "字幕生成"
+                            },
                             self.subtitle_catalog
                                 .records
                                 .as_ref()
@@ -6392,8 +6461,8 @@ impl Workspace {
                 editor.message = None;
                 true
             }
-            Err(error) => {
-                editor.message = Some(format!("第 {} 段 · {}", index + 1, error));
+            Err(_) => {
+                editor.message = Some(SegmentEditorMessage::InvalidFields);
                 cx.notify();
                 false
             }
@@ -6427,7 +6496,9 @@ impl Workspace {
             return;
         };
         if editor.draft.len() >= MAX_SUBTITLE_SEGMENTS {
-            editor.message = Some(format!("字幕最多包含 {MAX_SUBTITLE_SEGMENTS} 个分段"));
+            editor.message = Some(SegmentEditorMessage::Operation(format!(
+                "字幕最多包含 {MAX_SUBTITLE_SEGMENTS} 个分段"
+            )));
         } else {
             let start = editor.draft.iter().map(|line| line.end).fold(0.0, f64::max);
             editor.selected = Some(editor.draft.len());
@@ -6500,7 +6571,7 @@ impl Workspace {
                     Err(error) => {
                         if let Some(editor) = &mut this.subtitle_catalog.editor {
                             editor.saving = false;
-                            editor.message = Some(error);
+                            editor.message = Some(SegmentEditorMessage::Operation(error));
                         }
                     }
                 }
@@ -6577,6 +6648,19 @@ impl Workspace {
         let start = self.segment_fields[0].clone();
         let end = self.segment_fields[1].clone();
         let content = self.segment_fields[2].clone();
+        let message = match &editor.message {
+            Some(SegmentEditorMessage::InvalidFields) => editor.selected.and_then(|index| {
+                SubtitleSegment::from_fields(
+                    start.read(cx).text(),
+                    end.read(cx).text(),
+                    content.read(cx).text(),
+                )
+                .err()
+                .map(|error| format!("第 {} 段 · {error}", index + 1))
+            }),
+            Some(SegmentEditorMessage::Operation(message)) => Some(message.clone()),
+            None => None,
+        };
         let field = |label: &'static str, entity: Entity<TextField>| {
             div()
                 .flex()
@@ -6586,7 +6670,7 @@ impl Workspace {
                 .child(entity)
         };
         div()
-            .px_5()
+            .px_6()
             .pb_4()
             .flex()
             .flex_col()
@@ -6642,11 +6726,11 @@ impl Workspace {
                         .child(field("字幕文本", content).flex_1().min_w(px(0.))),
                 )
             })
-            .when_some(editor.message.clone(), |panel, message| {
+            .when_some(message, |panel, message| {
                 panel.child(
                     div()
                         .text_xs()
-                        .text_color(theme_color(MUTED))
+                        .text_color(theme_color(WARNING))
                         .child(message),
                 )
             })
@@ -6803,6 +6887,7 @@ impl Workspace {
         }
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
+            let control = Arc::new(subtitle_generation::Control::default());
             let mut asr_exited = false;
             let result: anyhow::Result<Option<Output>> = async {
                 let request = if captions && !separate {
@@ -6912,15 +6997,24 @@ impl Workspace {
                     flow.await?
                 };
                 if let Some(session) = session.clone() {
+                    this.update(cx, |this, cx| {
+                        this.subtitle_control = Some(control.clone());
+                        cx.notify();
+                    })?;
+                    let job_control = control.clone();
                     let (sender, mut stages) =
                         tokio::sync::mpsc::unbounded_channel::<subtitle_generation::Stage>();
                     let task = cx.background_executor().spawn(async move {
                         let result = match request {
-                            Some(request) => {
-                                subtitle_generation::generate(request, song, &session, |stage| {
+                            Some(request) => subtitle_generation::generate(
+                                request,
+                                song,
+                                &session,
+                                |stage| {
                                     let _ = sender.send(stage);
-                                })
-                            }
+                                },
+                                Some(&job_control),
+                            ),
                             None => subtitle_generation::generate_direct(
                                 subtitles,
                                 song,
@@ -6928,28 +7022,36 @@ impl Workspace {
                                 |stage| {
                                     let _ = sender.send(stage);
                                 },
+                                Some(&job_control),
                             ),
                         };
                         (result, !session.is_running())
                     });
                     while let Some(stage) = stages.recv().await {
                         let _ = this.update(cx, |this, cx| {
-                            let message = format!("《{title}》{}", stage.label());
-                            this.subtitle_progress = Some((key.clone(), message.clone()));
-                            this.notice = message;
-                            cx.notify();
+                            if !control.cancelled() {
+                                let message = format!("《{title}》{}", stage.label());
+                                this.subtitle_progress = Some((key.clone(), message.clone()));
+                                this.notice = message;
+                                cx.notify();
+                            }
                         });
                     }
                     let (result, exited) = task.await;
                     asr_exited = exited;
-                    if result.is_ok() {
-                        let _ = this.update(cx, |this, cx| {
-                            this.subtitle_progress =
-                                Some((key.clone(), subtitle_generation::Stage::Saving.label()));
-                            cx.notify();
-                        });
+                    match result {
+                        Ok(generated) if control.begin_publish() => {
+                            let _ = this.update(cx, |this, cx| {
+                                this.subtitle_progress =
+                                    Some((key.clone(), subtitle_generation::Stage::Saving.label()));
+                                cx.notify();
+                            });
+                            Ok(Some(Output::Subtitles(generated)))
+                        }
+                        Ok(_) => Ok(None),
+                        Err(_) if control.cancelled() => Ok(None),
+                        Err(error) => Err(error),
                     }
-                    result.map(Output::Subtitles).map(Some)
                 } else {
                     let Some(request) = request else {
                         return Ok(None);
@@ -6995,6 +7097,7 @@ impl Workspace {
                 this.separating.remove(&key);
                 if captions {
                     this.subtitle_progress = None;
+                    this.subtitle_control = None;
                 }
                 if asr_exited
                     && this
@@ -7032,7 +7135,12 @@ impl Workspace {
                     }
                     Ok(None) => {
                         if captions {
-                            this.subtitle_feedback = Some((key, "已取消字幕生成".into()));
+                            this.notice = if asr_exited {
+                                "已取消字幕生成。重新启用识别模型后即可再试。".into()
+                            } else {
+                                "已取消字幕生成".into()
+                            };
+                            this.subtitle_feedback = Some((key, this.notice.clone()));
                         }
                     }
                 }
@@ -7040,6 +7148,19 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    fn cancel_subtitle_generation(&mut self, cx: &mut Context<Self>) {
+        if self
+            .subtitle_control
+            .as_ref()
+            .is_some_and(|job| job.cancel())
+            && let Some((_, text)) = self.subtitle_progress.as_mut()
+        {
+            *text = "正在取消字幕生成…".into();
+            self.notice.clone_from(text);
+            cx.notify();
+        }
     }
 
     fn subtitle_page(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -7071,6 +7192,11 @@ impl Workspace {
                 let song = self.library.song(key)?;
                 let select_key = key.clone();
                 let remove_key = key.clone();
+                let pending_status = self
+                    .subtitle_progress
+                    .as_ref()
+                    .filter(|(running, _)| running == key)
+                    .map_or("待生成", |_| "生成中");
                 Some(
                     div()
                         .id(SharedString::from(format!("pending-subtitle-{key}")))
@@ -7092,7 +7218,7 @@ impl Workspace {
                                     div()
                                         .text_xs()
                                         .text_color(theme_color(MUTED))
-                                        .child("待生成"),
+                                        .child(pending_status),
                                 ),
                         )
                         .when(can_select, |row| {
@@ -7133,7 +7259,13 @@ impl Workspace {
             Some(Ok(records)) => {
                 let rows = records.iter().map(|record| {
                     let title = record.title.as_deref().unwrap_or(&record.key);
-                    let record_status = if self.library.song(&record.key).is_some() {
+                    let record_status = if self
+                        .subtitle_progress
+                        .as_ref()
+                        .is_some_and(|(running, _)| running == &record.key)
+                    {
+                        "正在重新生成"
+                    } else if self.library.song(&record.key).is_some() {
                         "已生成"
                     } else {
                         "已生成 · 曲目已移出曲库"
@@ -7362,7 +7494,7 @@ impl Workspace {
             .min_h(px(0.))
             .flex()
             .flex_col()
-            .px_5()
+            .px_6()
             .child(
                 div()
                     .py_3()
@@ -7477,6 +7609,14 @@ impl Workspace {
                                     move |this, window, cx| {
                                         this.process_track_audio(key.clone(), true, window, cx);
                                     },
+                                ))
+                            })
+                            .when(self.subtitle_control.as_ref().is_some_and(|job| job.can_cancel()), |row| {
+                                row.child(self.tiny_button(
+                                    "取消生成",
+                                    "cancel-subtitle-generation",
+                                    cx,
+                                    |this, _, cx| this.cancel_subtitle_generation(cx),
                                 ))
                             })
                             .when(self.sherpa_download.is_some(), |row| {
@@ -8878,6 +9018,7 @@ impl Workspace {
             self.fonts = desktop::system_fonts(cx);
         }
         self.settings_feedback = None;
+        self.output_feedback = None;
         self.model_advanced_open = false;
         self.settings_page = Some(page);
         self.queue_open = false;
@@ -9001,6 +9142,7 @@ impl Workspace {
                     this.font_picker_open = false;
                     this.model_advanced_open = false;
                     this.settings_feedback = None;
+                    this.output_feedback = None;
                     this.settings_slider_drag = None;
                     cx.notify();
                 }))
@@ -9455,6 +9597,7 @@ impl Workspace {
                 }) {
                     self.subtitle_feedback = None;
                 }
+                self.resume_embeddings_after_runtime_install(cx);
                 self.speech_tools.refresh_model();
                 self.scan_asr_models(cx, false);
                 if self.asr_session.is_none()
@@ -11066,12 +11209,30 @@ impl Workspace {
             .iter()
             .map(|route| self.output_row(route, cx))
             .collect::<Vec<_>>();
-        let available_rows = available.into_iter().map(|device| {
-            let label = device.label.clone();
-            settings_row(&label, if count == MAX_OUTPUT_ROUTES { "已达到输出上限" } else { "" },
-                self.settings_button(format!("output-add-{}", device.device_id), "添加", false, count < MAX_OUTPUT_ROUTES, cx,
-                    move |this,_,cx| this.change_output(json!({"deviceId": device.device_id, "label": device.label, "enabled": true}), cx)))
-        }).collect::<Vec<_>>();
+        let available_rows = available
+            .into_iter()
+            .map(|device| {
+                let label = device.label.clone();
+                settings_row(
+                    &label,
+                    if count == MAX_OUTPUT_ROUTES { "已达到输出上限" } else { "" },
+                    self.settings_button(
+                        format!("output-add-{}", device.device_id),
+                        "添加",
+                        false,
+                        count < MAX_OUTPUT_ROUTES,
+                        cx,
+                        move |this, _, cx| {
+                            this.change_output(
+                                json!({"deviceId": device.device_id, "label": device.label, "enabled": true}),
+                                Some(format!("已添加「{}」", device.label)),
+                                cx,
+                            )
+                        },
+                    ),
+                )
+            })
+            .collect::<Vec<_>>();
         let crossfade = self.settings_slider(
             "crossfade",
             settings.crossfade_seconds,
@@ -11128,6 +11289,22 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(
+                        self.desktop_lyrics.overlay.is_some() && self.desktop_lyrics.style.locked,
+                        |row| {
+                            row.child(self.tiny_button(
+                                "解除锁定",
+                                "desktop-lyrics-unlock",
+                                cx,
+                                |this, _, cx| {
+                                    let mut style = this.desktop_lyrics.style.clone();
+                                    style.locked = false;
+                                    this.apply_desktop_lyrics_style(style, cx);
+                                    cx.notify();
+                                },
+                            ))
+                        },
+                    )
                     .when(self.desktop_lyrics.overlay.is_some(), |row| {
                         row.child(self.tiny_button(
                             "样式",
@@ -11200,6 +11377,17 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("可添加设备 · {available_count}")),
             )
+            .children(self.output_feedback.as_ref().map(|feedback| {
+                let (message, color) = match feedback {
+                    Ok(message) => (message, MUTED),
+                    Err(message) => (message, WARNING),
+                };
+                div()
+                    .py_1()
+                    .text_sm()
+                    .text_color(theme_color(color))
+                    .child(message.clone())
+            }))
             .when(available_count == 0, |panel| {
                 panel.child(
                     div()
@@ -11213,11 +11401,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn change_output(&mut self, payload: Value, cx: &mut Context<Self>) {
+    fn change_output(&mut self, payload: Value, success: Option<String>, cx: &mut Context<Self>) {
         self.settings_feedback = None;
-        if let Err((_, error)) = self.apply_api("outputs.set", &payload) {
-            self.settings_feedback = Some(error);
-        }
+        self.output_feedback = match self.apply_api("outputs.set", &payload) {
+            Ok(_) => success.map(Ok),
+            Err((_, error)) => Some(Err(error)),
+        };
         cx.notify();
     }
 
@@ -11249,6 +11438,7 @@ impl Workspace {
         let mute_id = key.clone();
         let enable_id = key.clone();
         let remove_id = key.clone();
+        let removed = format!("已移除「{name}」");
         let muted = route.muted;
         let enabled = route.enabled;
         div()
@@ -11307,6 +11497,7 @@ impl Workspace {
                                 move |this, _, cx| {
                                     this.change_output(
                                         json!({"deviceId":mute_id,"muted":!muted}),
+                                        None,
                                         cx,
                                     )
                                 },
@@ -11323,6 +11514,7 @@ impl Workspace {
                                 move |this, _, cx| {
                                     this.change_output(
                                         json!({"deviceId":enable_id,"enabled":!enabled}),
+                                        None,
                                         cx,
                                     )
                                 },
@@ -11340,7 +11532,11 @@ impl Workspace {
                                     move |this, _, cx| {
                                         let mut routes = this.library.prefs.output_routes.clone();
                                         routes.retain(|route| route.device_id != remove_id);
-                                        this.change_output(json!({"routes":routes}), cx);
+                                        this.change_output(
+                                            json!({"routes": routes}),
+                                            Some(removed.clone()),
+                                            cx,
+                                        );
                                     },
                                 ))
                             }),
@@ -11367,7 +11563,11 @@ impl Workspace {
                         cx,
                         |value| format!("{:.0}%", value * 100.),
                         move |this, value, cx| {
-                            this.change_output(json!({"deviceId":volume_id,"volume":value}), cx)
+                            this.change_output(
+                                json!({"deviceId":volume_id,"volume":value}),
+                                None,
+                                cx,
+                            )
                         },
                     )),
             )

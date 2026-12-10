@@ -63,7 +63,7 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 | F17 字幕分离开关与口播导入 | [变更任务](changes/2026-12-10-align-subtitle-separation/tasks.md) | 已接入 `subtitle_separation_enabled` 开关、跳过分离的直接识别链路（清理既有分离交付物、记录不含分离字段）、口播音频/视频导入（视频提取首条音轨）与本机接口 `separate` 参数。真实 ASR 模型与导入对话框全流程待验收。 |
 | F19 跨版本声纹与旋律对齐 | [变更任务](changes/2026-12-10-align-sound-embedding/tasks.md) | 已接入内置 CLAP HTSAT 量化模型（34 MB，SHA-256 与主线一致）、macOS arm64 ONNX Runtime 1.31.1（`ort` load-dynamic，MSRV 1.92）、索引声纹与旋律字段、两路检索融合与告警；真实模型推理与按旋律对齐的相似排序已实测。真实曲库耗时、取消与缺资源降级待验收。 |
 
-本轮未同步：主线 CosyVoice3 的托管 Python 发现与就绪判定（其修复针对主线自身的 `uv venv --force` 与路径拼接实现）、曲库根解析语义（主线已改为用户数据目录优先，GPUI 保留多文件夹模型）、浏览器 `getUserMedia` 的录音处理开关与 AppSelect 内嵌搜索面板（前端专属）。
+本轮未同步：浏览器 `getUserMedia` 的录音处理开关与 AppSelect 内嵌搜索面板（前端专属）。主线 CosyVoice3 的托管 Python 发现与就绪判定、曲库根解析语义（用户数据目录优先）已随 12-04 同步轮并入，见下文。
 
 ## 上一轮同步（`origin/bgm-tauri2@0f2cc01`）
 
@@ -74,3 +74,11 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 | F19 音频索引、以声搜声与查重 | [归档任务](changes/archive/2026-11-28-align-audio-index/tasks.md) | 已对齐主线行为与纯 Rust FFT/subband 指纹引擎，完成真实多格式建索引、7.99s 片段命中（91%）、3 曲相似聚组（100%）与 `.tfy-trash/` 按文件软删除实测（保留收藏与循环点）。 |
 | F20 公开歌单迁移 | [归档任务](changes/archive/2026-11-28-align-playlist-migration/tasks.md) | 已对齐网易云、QQ 音乐（适配 `i.y.qq.com/qzone-music`）、汽水音乐抓取、SSRF/Redirect 防护与 Fake-IP TUN 下 DoH 公网解析回退，完成三平台真实公开歌单抓取实测。 |
 | F21 文生语音（当时含 Kokoro） | [归档任务](changes/archive/2026-11-28-align-text-to-speech/tasks.md) | 已对齐 5 种官方模型规格与校验、`prefs.ttsDownloadUrls` 持久化和下载源验证、Kokoro v1.1（103 说话人）、ZipVoice 共享词典/声码器、CosyVoice3 Python 3.11 CPU 运行时、11 个内置参考音色及缺逐字稿拦截（`0f2cc01`）；已完成 Kokoro INT8、ZipVoice INT8 与 CosyVoice3 ONNX 真实下载与 CPU 合成实测。已修复长脚本导出误触发参考音频的 15 秒限制，并用 Kokoro INT8 验证约 72 秒 WAV 输出。当前结果就绪后，底部主按钮切换为试听。Kokoro 已在 `87599da` 一轮按主线移除。 |
+
+## 12-04 同步轮（`bgm-tauri2@8a566b2`，随性能分支并入）
+
+已对齐字幕原音识别与口播素材导入、独立曲库分发（`scripts/package-library.py` 与用户数据目录优先的曲库根解析）、CosyVoice3 环境修复、参考音频导入、Edge 在线朗读及 CLAP 跨版本以声搜声。上游提交与验证场景见[同步检查点](upstream-sync.md)。该轮基线早于 `87599da`，与本轮重叠的能力以 `87599da` 一轮的实现为准。
+
+## 性能与交互迭代（随 `improve/gpui-performance-interaction` 并入）
+
+文生语音页面内多行脚本编辑与草稿自动保存、三步交付、键盘焦点与 Tab 导航、取消在途字幕生成、双轨分离会话串行释放、PCM 缓冲预分配、播放进度重绘降频等。验收记录见[性能与交互检查点](performance-interaction-checkpoint.md)、[控件矩阵](../docs/performance-interaction-controls.tsv) 与未归档变更 [refine-gpui-performance-and-interaction](changes/refine-gpui-performance-and-interaction/tasks.md)。

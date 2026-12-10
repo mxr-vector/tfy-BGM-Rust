@@ -6,7 +6,7 @@
 
 - 主线（Tauri 版）在 `https://gitee.com/yuanjie2001/tfy-bgm.git` 的 **`bgm-tauri2` 分支**上。
 - 本分支用 **纯 Rust + GPUI** 重新实现客户端，功能范围**跟随主线**；主线新增或调整功能时，这里需要对齐。
-- 不使用 WebView、Node 或任何前端构建链。业务行为跟随主线，界面采用独立设计（当前核心基线为 `bgm-tauri2` 的 `8ba4f85`；
+- 不使用 WebView、Node 或任何前端构建链。业务行为跟随主线，界面采用独立设计（当前核心基线为 `bgm-tauri2` 的 `87599da`；
   两边历史都重建过，主线旧提交号 `203c641` 已失效，做能力同步时以 `origin/bgm-tauri2` 最新代码为准）。
 - 本分支主要由 `@mojl` 维护；提交与合并到 `bgm-gpui` 的命令以其为准。
 
@@ -19,7 +19,7 @@ src/main.rs        Application 启动、窗口选项、快捷键绑定（bind_ke
 src/actions.rs     gpui::actions! 声明，按上下文区分曲库/输入框/对话框
 src/view.rs        Workspace 的 Render：面板、菜单、悬浮播放器、节目单页、壁纸层（最大的文件）
 src/library.rs     Library、筛选、曲库根目录解析、节目单/循环点持久化、导出设置
-src/text_input.rs  自绘 TextField，IME/选区/剪贴板，EntityInputHandler
+src/text_input.rs  自绘 TextField，IME/选区/剪贴板，EntityInputHandler；多行脚本编辑在 src/text_input/multiline.rs，输入历史在 src/text_input/history.rs
 src/audio.rs       rodio 输出设备；整曲 PCM 解码，采样级 A/B 循环、倍速与音量
 src/audio_index.rs 本地指纹索引、以声搜声（指纹 + CLAP 声纹 + 旋律对齐）与查重
 src/sound_embedding.rs 内置 CLAP 声纹模型与 ONNX Runtime 动态加载、窗口声纹推理

@@ -8,12 +8,12 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Mutex, TryLockError, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::{MODEL_FILES, model_id};
-use crate::library::{SubtitleSegment, sherpa::runtime_library};
+use crate::library::{SubtitleSegment, sherpa::runtime_library, subtitle_generation::Control};
 
 pub const WORKER_FLAG: &str = "--asr-worker";
 const WORKER_EXITED: &str = "ASR 进程提前退出，请核对模型文件与推理库";
@@ -57,15 +57,17 @@ impl AsrSession {
             .transcribe(wav)
     }
 
-    pub fn transcribe_with_progress(
+    pub(crate) fn transcribe_with_progress(
         &self,
         wav: PathBuf,
+        control: Option<&Control>,
         progress: impl FnMut(usize, usize),
     ) -> Result<Vec<SubtitleSegment>, String> {
-        self.worker
-            .lock()
-            .map_err(|_| "ASR 会话不可用")?
-            .recognize(Request::TranscribeWithProgress(wav), progress)
+        self.worker.lock().map_err(|_| "ASR 会话不可用")?.recognize(
+            Request::TranscribeWithProgress(wav),
+            control,
+            progress,
+        )
     }
 
     pub fn is_running(&self) -> bool {
@@ -144,39 +146,48 @@ impl Worker {
                 }
             })
             .map_err(|error| format!("无法读取 ASR 进程状态：{error}"))?;
-        match worker.receive(Duration::from_secs(90))? {
+        match worker.receive(Duration::from_secs(90), None)? {
             Reply::Ready => Ok(worker),
             Reply::Failed(error) => Err(error),
             _ => Err("ASR 进程返回了意外的加载结果".into()),
         }
     }
 
-    fn receive(&mut self, timeout: Duration) -> Result<Reply, String> {
-        match self.messages.recv_timeout(timeout) {
-            Ok(Ok(reply)) => Ok(reply),
-            Ok(Err(error)) => {
-                self.stop();
-                Err(error)
+    fn receive(&mut self, timeout: Duration, control: Option<&Control>) -> Result<Reply, String> {
+        let deadline = Instant::now() + timeout;
+        let interval = control.map_or(timeout, |_| Duration::from_millis(50));
+        let error = loop {
+            if control.is_some_and(Control::cancelled) {
+                break "已取消字幕生成".into();
             }
-            Err(reason) => {
-                self.stop();
-                Err(match reason {
-                    mpsc::RecvTimeoutError::Timeout => "ASR 进程响应超时".into(),
-                    mpsc::RecvTimeoutError::Disconnected => WORKER_EXITED.into(),
-                })
+            let wait = deadline
+                .saturating_duration_since(Instant::now())
+                .min(interval);
+            match self.messages.recv_timeout(wait) {
+                Ok(Ok(reply)) => return Ok(reply),
+                Ok(Err(error)) => break error,
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => break "ASR 进程响应超时".into(),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break WORKER_EXITED.into(),
             }
-        }
+        };
+        self.stop();
+        Err(error)
     }
 
     fn transcribe(&mut self, path: PathBuf) -> Result<Vec<SubtitleSegment>, String> {
-        self.recognize(Request::Transcribe(path), |_, _| {})
+        self.recognize(Request::Transcribe(path), None, |_, _| {})
     }
 
     fn recognize(
         &mut self,
         request: Request,
+        control: Option<&Control>,
         mut progress: impl FnMut(usize, usize),
     ) -> Result<Vec<SubtitleSegment>, String> {
+        if control.is_some_and(Control::cancelled) {
+            return Err("已取消字幕生成".into());
+        }
         if !self.is_running() {
             return Err(WORKER_EXITED.into());
         }
@@ -185,7 +196,7 @@ impl Worker {
             return Err(error);
         }
         loop {
-            match self.receive(Duration::from_secs(30 * 60))? {
+            match self.receive(Duration::from_secs(30 * 60), control)? {
                 Reply::Segments(segments) => return Ok(segments),
                 Reply::Failed(error) => return Err(error),
                 Reply::Progress { current, total } => progress(current, total),

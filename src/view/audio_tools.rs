@@ -11,6 +11,8 @@ use crate::sound_embedding::{AUTO_EMBED_LIMIT, MODEL_ID, SoundEmbedding};
 
 use super::*;
 
+const DUPLICATE_FILES_PER_PAGE: usize = 15;
+
 pub(super) struct AudioTools {
     settings_path: PathBuf,
     cache_path: PathBuf,
@@ -35,6 +37,8 @@ pub(super) struct AudioTools {
     duplicates: Vec<DuplicateGroup>,
     selected: HashSet<FileId>,
     duplicates_open: bool,
+    duplicate_group: usize,
+    duplicate_page: usize,
     failures_open: bool,
     settings_open: bool,
     search_options_open: bool,
@@ -72,6 +76,8 @@ impl AudioTools {
             duplicates: Vec::new(),
             selected: HashSet::new(),
             duplicates_open: false,
+            duplicate_group: 0,
+            duplicate_page: 0,
             failures_open: false,
             settings_open: false,
             search_options_open: false,
@@ -100,6 +106,14 @@ impl AudioTools {
         self.query_message = None;
     }
 
+    fn replace_duplicate_groups(&mut self, groups: Vec<DuplicateGroup>) {
+        self.duplicates = groups;
+        self.duplicate_group = 0;
+        self.duplicate_page = 0;
+        self.duplicates_message = None;
+        self.selected.clear();
+    }
+
     fn reset_index(&mut self) {
         if let Some(progress) = &self.indexing {
             progress.cancelled.store(true, Ordering::Relaxed);
@@ -115,9 +129,7 @@ impl AudioTools {
         self.index = None;
         self.scan_revision = None;
         self.cached_checked = false;
-        self.duplicates.clear();
-        self.duplicates_message = None;
-        self.selected.clear();
+        self.replace_duplicate_groups(Vec::new());
         self.index_error = None;
     }
 }
@@ -176,8 +188,7 @@ impl Workspace {
         let roots = tools.roots.clone();
         if roots.is_empty() {
             tools.index = None;
-            tools.duplicates.clear();
-            tools.selected.clear();
+            tools.replace_duplicate_groups(Vec::new());
             return;
         }
         let categories = self
@@ -255,9 +266,7 @@ impl Workspace {
                     match result {
                         Ok(Some((index, duplicates, warning))) => {
                             tools.index = Some(index);
-                            tools.duplicates = duplicates;
-                            tools.duplicates_message = None;
-                            tools.selected.clear();
+                            tools.replace_duplicate_groups(duplicates);
                             tools.index_error =
                                 warning.map(|message| format!("保存索引失败：{message}"));
                         }
@@ -275,6 +284,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// 安装推理库后重新评估声纹：就绪则清掉旧错误并恢复自动回填。
+    pub(super) fn resume_embeddings_after_runtime_install(&mut self, cx: &mut Context<Self>) {
+        if self.audio_tools.embedding_error.is_none() || !self.audio_tools.embedding.ready() {
+            return;
+        }
+        self.audio_tools.embedding_error = None;
+        self.maybe_auto_generate_embeddings(cx);
+        cx.notify();
+    }
     fn enable_audio_index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let roots = self.library.indexed_roots();
         let answer = window.prompt(
@@ -608,7 +626,7 @@ impl Workspace {
                 }
                 match this.library.trash_audio_copies(&groups, &selected) {
                     Ok(mutation) => {
-                        this.apply_mutation(mutation);
+                        this.apply_mutation(mutation, cx);
                         this.reconcile_snapshot();
                         this.audio_tools.selected.clear();
                         this.audio_tools.duplicates_message = Some(this.notice.clone());
@@ -1143,51 +1161,91 @@ impl Workspace {
         let duplicate_count = state.duplicates.len();
         let selected = state.selected.len();
         let duplicates_message = state.duplicates_message.clone();
-        let groups =
-            if state.duplicates_open {
-                state
-                    .duplicates
-                    .iter()
-                    .enumerate()
-                    .map(|(i, group)| {
+        let i = state.duplicate_group;
+        let page = state.duplicate_page;
+        let group = state
+            .duplicates_open
+            .then(|| state.duplicates.get(i))
+            .flatten()
+            .map(|group| {
+                let file_pages = group.files.len().div_ceil(DUPLICATE_FILES_PER_PAGE);
+                div()
+                    .id(SharedString::from(format!("duplicate-group-{i}")))
+                    .p_3()
+                    .rounded_md()
+                    .bg(fade(theme_color(CONTROL_TINT), 0.03))
+                    .border_1()
+                    .border_color(theme_color(LINE))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
                         div()
-                            .id(SharedString::from(format!("duplicate-group-{i}")))
-                            .p_3()
-                            .rounded_md()
-                            .bg(fade(theme_color(CONTROL_TINT), 0.03))
-                            .border_1()
-                            .border_color(theme_color(LINE))
                             .flex()
-                            .flex_col()
-                            .gap_1()
+                            .items_center()
+                            .gap_2()
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme_color(TEXT))
-                                            .child(format!(
-                                                "重复组 #{} · {} 个文件",
-                                                i + 1,
-                                                group.files.len()
-                                            )),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(fade(theme_color(CONTROL_TINT), 0.08))
-                                            .text_size(px(10.))
-                                            .text_color(theme_color(MUTED))
-                                            .child(format!("相似度 {}%", group.similarity)),
-                                    ),
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme_color(TEXT))
+                                    .child(format!(
+                                        "重复组 #{} · {} 个文件",
+                                        i + 1,
+                                        group.files.len()
+                                    )),
                             )
-                            .children(group.files.iter().enumerate().map(|(j, (file, _))| {
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(fade(theme_color(CONTROL_TINT), 0.08))
+                                    .text_size(px(10.))
+                                    .text_color(theme_color(MUTED))
+                                    .child(format!("相似度 {}%", group.similarity)),
+                            ),
+                    )
+                    .when(file_pages > 1, |group| {
+                        group.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(self.settings_button(
+                                    "previous-duplicate-page",
+                                    "上一页文件",
+                                    false,
+                                    page > 0,
+                                    cx,
+                                    |this, _, cx| {
+                                        this.audio_tools.duplicate_page =
+                                            this.audio_tools.duplicate_page.saturating_sub(1);
+                                        cx.notify();
+                                    },
+                                ))
+                                .child(tool_message(format!("第 {} / {file_pages} 页", page + 1)))
+                                .child(self.settings_button(
+                                    "next-duplicate-page",
+                                    "下一页文件",
+                                    false,
+                                    page + 1 < file_pages,
+                                    cx,
+                                    |this, _, cx| {
+                                        this.audio_tools.duplicate_page += 1;
+                                        cx.notify();
+                                    },
+                                )),
+                        )
+                    })
+                    .children(
+                        group
+                            .files
+                            .iter()
+                            .enumerate()
+                            .skip(page * DUPLICATE_FILES_PER_PAGE)
+                            .take(DUPLICATE_FILES_PER_PAGE)
+                            .map(|(j, (file, _))| {
                                 let active = state.selected.contains(file);
                                 let select = file.clone();
                                 let reveal_path = state
@@ -1269,12 +1327,9 @@ impl Workspace {
                                             this.select_audio_copy(&select, cx);
                                         },
                                     ))
-                            }))
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
+                            }),
+                    )
+            });
         let duplicates = tool_panel()
             .child(tool_header_badge(
                 "查找重复曲目",
@@ -1334,7 +1389,44 @@ impl Workspace {
                         }),
                 )
             })
-            .children(groups);
+            .when(
+                self.audio_tools.duplicates_open && duplicate_count > 1,
+                |panel| {
+                    panel.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(self.settings_button(
+                                "previous-duplicate-group",
+                                "上一组",
+                                false,
+                                i > 0,
+                                cx,
+                                |this, _, cx| {
+                                    this.audio_tools.duplicate_group =
+                                        this.audio_tools.duplicate_group.saturating_sub(1);
+                                    this.audio_tools.duplicate_page = 0;
+                                    cx.notify();
+                                },
+                            ))
+                            .child(tool_message(format!("第 {} / {duplicate_count} 组", i + 1)))
+                            .child(self.settings_button(
+                                "next-duplicate-group",
+                                "下一组",
+                                false,
+                                i + 1 < duplicate_count,
+                                cx,
+                                |this, _, cx| {
+                                    this.audio_tools.duplicate_group += 1;
+                                    this.audio_tools.duplicate_page = 0;
+                                    cx.notify();
+                                },
+                            )),
+                    )
+                },
+            )
+            .children(group);
         tool_page("audio-tools-page", "音频工具")
             .child(index_panel)
             .child(search_panel)
