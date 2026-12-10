@@ -110,6 +110,10 @@ pub struct DesktopLyrics {
     pub style: Style,
     pub overlay: Option<WindowHandle<Overlay>>,
     pub settings: Option<WindowHandle<Settings>>,
+    /// 等待中的开窗请求代号；关闭或重新发起会让旧代号失效。
+    pub overlay_request: Option<u64>,
+    pub settings_request: Option<u64>,
+    requests: u64,
     pub quitting: bool,
     pub size_to_save: Option<((u16, u16), std::time::Instant)>,
 }
@@ -120,9 +124,17 @@ impl DesktopLyrics {
             style,
             overlay: None,
             settings: None,
+            overlay_request: None,
+            settings_request: None,
+            requests: 0,
             quitting: false,
             size_to_save: None,
         }
+    }
+
+    pub fn next_request(&mut self) -> u64 {
+        self.requests += 1;
+        self.requests
     }
 }
 

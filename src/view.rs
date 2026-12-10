@@ -987,7 +987,7 @@ impl Workspace {
         self.navigate(AppView::Library, None, cx);
         let search = self.search.clone();
         cx.on_next_frame(window, move |_, window, cx| {
-            window.focus(&search.focus_handle(cx))
+            window.focus(&search.focus_handle(cx), cx)
         });
         self.search
             .update(cx, |field, cx| field.select_entire_text(cx));
@@ -1013,7 +1013,7 @@ impl Workspace {
 
     pub(super) fn after_button_click(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.keyboard_focus_visible && !self.any_text_field_focused(window, cx) {
-            window.focus(self.active_surface_focus());
+            window.focus(self.active_surface_focus(), cx);
         }
     }
 
@@ -1086,27 +1086,28 @@ impl Workspace {
             None
         };
         let before = window.focused(cx);
-        let step = |window: &mut Window| {
+        let step = |window: &mut Window, cx: &mut App| {
             if forward {
-                window.focus_next();
+                window.focus_next(cx);
             } else {
-                window.focus_prev();
+                window.focus_prev(cx);
             }
         };
-        step(window);
+        step(window, cx);
         let Some(scope) = scope else {
             cx.notify();
             return;
         };
         let first = window.focused(cx);
         while !scope.contains_focused(window, cx) {
-            step(window);
+            step(window, cx);
             if window.focused(cx) == first {
                 window.focus(
                     before
                         .as_ref()
                         .filter(|focus| scope.contains(focus, window))
                         .unwrap_or(scope),
+                    cx,
                 );
                 break;
             }
@@ -1118,15 +1119,15 @@ impl Workspace {
         if self.close_prompt || self.settings_page.is_some() {
             if self.close_prompt {
                 self.close_prompt = false;
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
             } else if self.font_picker_open {
                 self.font_picker_open = false;
-                window.focus(&self.settings_focus);
+                window.focus(&self.settings_focus, cx);
             } else {
                 self.settings_page = None;
                 self.settings_slider_drag = None;
                 self.model_advanced_open = false;
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
             }
             cx.notify();
             return;
@@ -1134,7 +1135,7 @@ impl Workspace {
         if self.folders_modal_open {
             if self.folder_menu.is_some() {
                 self.folder_menu = None;
-                window.focus(&self.folders_focus);
+                window.focus(&self.folders_focus, cx);
             } else {
                 self.close_folders_modal(window, cx);
             }
@@ -1144,31 +1145,31 @@ impl Workspace {
         if self.diagnostics_open || self.queue_open {
             self.diagnostics_open = false;
             self.queue_open = false;
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
             cx.notify();
             return;
         }
         if self.picker.is_some() {
             self.picker = None;
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
             cx.notify();
             return;
         }
         if (self.now_playing_open || self.track_transition.is_some()) && self.dialog.is_none() {
             self.set_track_page(false);
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
             cx.notify();
             return;
         }
         if self.action_menu.is_some() {
             self.action_menu = None;
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
             cx.notify();
             return;
         }
         if self.dialog.is_some() {
             self.dialog = None;
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
             cx.notify();
             return;
         }
@@ -1187,7 +1188,7 @@ impl Workspace {
         }
         if self.search.focus_handle(cx).is_focused(window) {
             if self.query.is_empty() {
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
             } else {
                 self.clear_search(cx);
             }
@@ -1209,7 +1210,7 @@ impl Workspace {
             if self.search.focus_handle(cx).is_focused(window)
                 && !self.search.read(cx).has_marked_text()
             {
-                window.focus(&self.focus);
+                window.focus(&self.focus, cx);
                 cx.notify();
             }
             return;
@@ -1337,7 +1338,7 @@ impl Workspace {
                 Ok(()) => {
                     self.dialog = None;
                     self.dialog_feedback = None;
-                    window.focus(&self.focus);
+                    window.focus(&self.focus, cx);
                 }
                 Err(error) => self.dialog_feedback = Some(error),
             }
@@ -2533,7 +2534,7 @@ impl Workspace {
         });
         let field = self.schedule_name_field.clone();
         cx.on_next_frame(window, move |_this, window, cx| {
-            window.focus(&field.focus_handle(cx));
+            window.focus(&field.focus_handle(cx), cx);
         });
         cx.notify();
     }
@@ -2576,7 +2577,7 @@ impl Workspace {
         });
         let field = self.schedule_name_field.clone();
         cx.on_next_frame(window, move |_this, window, cx| {
-            window.focus(&field.focus_handle(cx));
+            window.focus(&field.focus_handle(cx), cx);
         });
         cx.notify();
     }
@@ -2628,7 +2629,7 @@ impl Workspace {
         self.schedule_draft = None;
         self.schedule_feedback = None;
         self.schedule_discard_pending = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -2904,7 +2905,7 @@ impl Workspace {
         });
         let field = self.picker_search.clone();
         cx.on_next_frame(window, move |_this, window, cx| {
-            window.focus(&field.focus_handle(cx));
+            window.focus(&field.focus_handle(cx), cx);
         });
         cx.notify();
     }
@@ -2928,7 +2929,7 @@ impl Workspace {
             .filter(|song| picker.selected.contains(&song.key))
             .map(|song| song.key.clone())
             .collect();
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         match picker.purpose {
             PickerPurpose::ReplaceInSchedule(index) => {
                 if let Some(key) = keys.first() {
@@ -3023,7 +3024,7 @@ impl Workspace {
         });
         let field = self.loop_start_field.clone();
         cx.on_next_frame(window, move |_this, window, cx| {
-            window.focus(&field.focus_handle(cx));
+            window.focus(&field.focus_handle(cx), cx);
         });
         cx.notify();
     }
@@ -3238,9 +3239,9 @@ impl Workspace {
                 let owner = cx.weak_entity();
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |_, window, cx| {
-                        let _ = owner.update(cx, |this, _| {
+                        let _ = owner.update(cx, |this, cx| {
                             if matches!(this.dialog, Some(Dialog::FileReport { .. })) {
-                                window.focus(this.active_surface_focus());
+                                window.focus(this.active_surface_focus(), cx);
                             }
                         });
                     });
@@ -3596,7 +3597,7 @@ impl Workspace {
         });
         let field = self.dialog_field.clone();
         cx.on_next_frame(window, move |_this, window, cx| {
-            window.focus(&field.focus_handle(cx));
+            window.focus(&field.focus_handle(cx), cx);
         });
         cx.notify();
     }
@@ -3610,7 +3611,7 @@ impl Workspace {
         self.dialog = Some(Dialog::NewCategory);
         let field = self.dialog_field.clone();
         cx.on_next_frame(window, move |_this, window, cx| {
-            window.focus(&field.focus_handle(cx));
+            window.focus(&field.focus_handle(cx), cx);
         });
         cx.notify();
     }
@@ -3633,7 +3634,7 @@ impl Workspace {
         self.dialog = Some(Dialog::EditCategory { id: id.to_owned() });
         let field = self.dialog_field.clone();
         cx.on_next_frame(window, move |_, window, cx| {
-            window.focus(&field.focus_handle(cx))
+            window.focus(&field.focus_handle(cx), cx)
         });
         cx.notify();
     }
@@ -3882,7 +3883,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &crate::actions::OpenLibrary, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::Library, Some(LibraryFilter::All), cx);
                     }
                 }),
@@ -3890,7 +3891,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &crate::actions::OpenFavorites, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::Library, Some(LibraryFilter::Favorites), cx);
                     }
                 }),
@@ -3898,7 +3899,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &crate::actions::OpenSchedule, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::Schedule, None, cx);
                     }
                 }),
@@ -3906,7 +3907,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &crate::actions::OpenSubtitles, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::Subtitles, None, cx);
                     }
                 }),
@@ -3914,7 +3915,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &crate::actions::OpenAudioTools, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::AudioTools, None, cx);
                     }
                 }),
@@ -3922,7 +3923,7 @@ impl Render for Workspace {
             .on_action(cx.listener(
                 |this, _: &crate::actions::OpenPlaylistMigration, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::PlaylistMigration, None, cx);
                     }
                 },
@@ -3930,7 +3931,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &crate::actions::OpenSpeech, window, cx| {
                     if !this.modal_open() {
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         this.navigate(AppView::Speech, None, cx);
                     }
                 }),
@@ -4571,7 +4572,7 @@ impl Workspace {
                             fade(theme_color(LINE), 0.8)
                         })
                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                            window.focus(&search.focus_handle(cx));
+                            window.focus(&search.focus_handle(cx), cx);
                         })
                         .child(icon(
                             "search",
@@ -4837,7 +4838,7 @@ impl Workspace {
                                             let offset = this.shelf_scroll.offset();
                                             this.shelf_scroll.set_offset(point(
                                                 (offset.x - step)
-                                                    .max(-this.shelf_scroll.max_offset().width),
+                                                    .max(-this.shelf_scroll.max_offset().x),
                                                 px(0.),
                                             ));
                                             cx.notify();
@@ -5425,7 +5426,7 @@ impl Workspace {
                     move |this, window, cx| {
                         if searching {
                             this.clear_search(cx);
-                            window.focus(&this.search.focus_handle(cx));
+                            window.focus(&this.search.focus_handle(cx), cx);
                         } else if favorites || category {
                             this.filter = LibraryFilter::All;
                             cx.notify();
@@ -5450,7 +5451,7 @@ impl Workspace {
                 rows
             }),
         )
-        .track_scroll(self.song_scroll.clone())
+        .track_scroll(&self.song_scroll)
         .h_full()
         .w_full()
         .into_any_element()
@@ -5794,7 +5795,7 @@ impl Workspace {
         self.queue_open = false;
         self.action_menu = None;
         self.folder_menu = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -5838,7 +5839,7 @@ impl Workspace {
     }
 
     fn toggle_desktop_lyrics(&mut self, cx: &mut Context<Self>) {
-        if self.desktop_lyrics.overlay.is_some() {
+        if self.desktop_lyrics.overlay.is_some() || self.desktop_lyrics.overlay_request.is_some() {
             self.close_desktop_lyrics(true, cx);
         } else {
             self.open_desktop_lyrics(cx);
@@ -5851,7 +5852,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.desktop_lyrics.overlay.is_some() {
+        if self.desktop_lyrics.overlay.is_some() || self.desktop_lyrics.overlay_request.is_some() {
             return;
         }
         let handler = Self::lyrics_event_handler(cx);
@@ -5861,44 +5862,61 @@ impl Workspace {
             size(px(f32::from(style.width)), px(f32::from(style.height))),
             cx,
         );
-        let result = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: None,
-                kind: WindowKind::PopUp,
-                window_background: WindowBackgroundAppearance::Transparent,
-                window_min_size: Some(size(px(420.), px(120.))),
-                focus: false,
-                is_minimizable: false,
-                ..Default::default()
-            },
-            move |window, cx| {
-                desktop::configure_lyrics_window(window);
-                desktop::lyrics_pointer(window, style.locked);
-                let close = handler.clone();
-                window.on_window_should_close(cx, move |_, cx| {
-                    close(desktop_lyrics::Event::Close, cx);
-                    false
-                });
-                cx.new(|_| desktop_lyrics::Overlay::new(style, handler))
-            },
-        );
-        match result {
-            Ok(window) => {
-                self.desktop_lyrics.overlay = Some(window);
-                if let Err(error) = self.library.set_desktop_lyrics_enabled(true) {
-                    self.notice = error;
+        let request = self.desktop_lyrics.next_request();
+        self.desktop_lyrics.overlay_request = Some(request);
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        titlebar: None,
+                        kind: WindowKind::PopUp,
+                        window_background: WindowBackgroundAppearance::Transparent,
+                        window_min_size: Some(size(px(420.), px(120.))),
+                        focus: false,
+                        is_minimizable: false,
+                        ..Default::default()
+                    },
+                    move |window, cx| {
+                        desktop::configure_lyrics_window(window);
+                        desktop::lyrics_pointer(window, style.locked);
+                        let close = handler.clone();
+                        window.on_window_should_close(cx, move |_, cx| {
+                            close(desktop_lyrics::Event::Close, cx);
+                            false
+                        });
+                        cx.new(|_| desktop_lyrics::Overlay::new(style, handler))
+                    },
+                )
+                .await;
+            let _ = owner.update(cx, |this, cx| {
+                if this.desktop_lyrics.overlay_request != Some(request) {
+                    if let Ok(window) = result {
+                        let _ = window.update(cx, |_, window, _| window.remove_window());
+                    }
+                    return;
                 }
-                self.poll_track_lyrics(cx);
-                self.poll_desktop_lyrics(cx);
-            }
-            Err(error) => self.notice = format!("无法打开桌面歌词：{error}"),
-        }
-        cx.notify();
+                this.desktop_lyrics.overlay_request = None;
+                match result {
+                    Ok(window) => {
+                        this.desktop_lyrics.overlay = Some(window);
+                        if let Err(error) = this.library.set_desktop_lyrics_enabled(true) {
+                            this.notice = error;
+                        }
+                        this.poll_track_lyrics(cx);
+                        this.poll_desktop_lyrics(cx);
+                    }
+                    Err(error) => this.notice = format!("无法打开桌面歌词：{error}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn close_desktop_lyrics(&mut self, explicit: bool, cx: &mut Context<Self>) {
         self.save_lyrics_window_size();
+        self.desktop_lyrics.overlay_request = None;
         if let Some(window) = self.desktop_lyrics.overlay.take() {
             let _ = window.update(cx, |_, window, _| window.remove_window());
         }
@@ -5913,6 +5931,7 @@ impl Workspace {
     }
 
     fn close_lyrics_settings(&mut self, cx: &mut Context<Self>) {
+        self.desktop_lyrics.settings_request = None;
         if let Some(window) = self.desktop_lyrics.settings.take() {
             let _ = window.update(cx, |_, window, _| window.remove_window());
         }
@@ -5920,45 +5939,62 @@ impl Workspace {
     }
 
     fn toggle_lyrics_settings(&mut self, cx: &mut Context<Self>) {
-        if self.desktop_lyrics.settings.is_some() {
+        if self.desktop_lyrics.settings.is_some() || self.desktop_lyrics.settings_request.is_some()
+        {
             self.close_lyrics_settings(cx);
             return;
         }
-        if self.desktop_lyrics.overlay.is_none() {
+        if self.desktop_lyrics.overlay.is_none() || self.desktop_lyrics.overlay_request.is_some() {
             return;
         }
         let handler = Self::lyrics_event_handler(cx);
         let style = self.desktop_lyrics.style.clone();
         let bounds = Bounds::centered(None, size(px(398.), px(392.)), cx);
-        let result = cx.open_window(
-            WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some("桌面歌词设置".into()),
-                    ..Default::default()
-                }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                kind: WindowKind::Floating,
-                is_resizable: false,
-                is_minimizable: false,
-                ..Default::default()
-            },
-            move |window, cx| {
-                let close = handler.clone();
-                window.on_window_should_close(cx, move |_, cx| {
-                    close(desktop_lyrics::Event::CloseSettings, cx);
-                    false
-                });
-                cx.new(|_| desktop_lyrics::Settings::new(style, handler))
-            },
-        );
-        match result {
-            Ok(window) => {
-                self.desktop_lyrics.settings = Some(window);
-                self.poll_desktop_lyrics(cx);
-            }
-            Err(error) => self.notice = format!("无法打开歌词设置：{error}"),
-        }
-        cx.notify();
+        let request = self.desktop_lyrics.next_request();
+        self.desktop_lyrics.settings_request = Some(request);
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .open_window(
+                    WindowOptions {
+                        titlebar: Some(TitlebarOptions {
+                            title: Some("桌面歌词设置".into()),
+                            ..Default::default()
+                        }),
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        kind: WindowKind::Floating,
+                        is_resizable: false,
+                        is_minimizable: false,
+                        ..Default::default()
+                    },
+                    move |window, cx| {
+                        let close = handler.clone();
+                        window.on_window_should_close(cx, move |_, cx| {
+                            close(desktop_lyrics::Event::CloseSettings, cx);
+                            false
+                        });
+                        cx.new(|_| desktop_lyrics::Settings::new(style, handler))
+                    },
+                )
+                .await;
+            let _ = owner.update(cx, |this, cx| {
+                if this.desktop_lyrics.settings_request != Some(request) {
+                    if let Ok(window) = result {
+                        let _ = window.update(cx, |_, window, _| window.remove_window());
+                    }
+                    return;
+                }
+                this.desktop_lyrics.settings_request = None;
+                match result {
+                    Ok(window) => {
+                        this.desktop_lyrics.settings = Some(window);
+                        this.poll_desktop_lyrics(cx);
+                    }
+                    Err(error) => this.notice = format!("无法打开歌词设置：{error}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn apply_desktop_lyrics_style(&mut self, style: desktop_lyrics::Style, cx: &mut Context<Self>) {
@@ -6278,7 +6314,7 @@ impl Workspace {
         self.view = AppView::Subtitles;
         self.queue_open = false;
         self.diagnostics_open = false;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         self.refresh_sherpa_status();
         if self.asr_catalog.is_none() {
             self.scan_asr_models(cx, false);
@@ -6508,7 +6544,7 @@ impl Workspace {
                 text: String::new(),
             });
             self.load_segment_fields(cx);
-            window.focus(&self.segment_fields[2].focus_handle(cx));
+            window.focus(&self.segment_fields[2].focus_handle(cx), cx);
         }
         cx.notify();
     }
@@ -6698,7 +6734,7 @@ impl Workspace {
                             cx,
                             |this, window, cx| {
                                 this.subtitle_catalog.editor = None;
-                                window.focus(&this.focus);
+                                window.focus(&this.focus, cx);
                                 cx.notify();
                             },
                         ))
@@ -8788,7 +8824,7 @@ impl Workspace {
                 _ => {
                     this.close_prompt = true;
                     this.remember_close = false;
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     cx.notify();
                 }
             })
@@ -8891,7 +8927,7 @@ impl Workspace {
                 cx,
                 |this, window, cx| {
                     this.close_prompt = false;
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     cx.notify();
                 },
             )
@@ -8947,7 +8983,7 @@ impl Workspace {
                                 cx,
                                 |this, window, cx| {
                                     this.close_prompt = false;
-                                    window.focus(&this.focus);
+                                    window.focus(&this.focus, cx);
                                     cx.notify();
                                 },
                             ))
@@ -9013,7 +9049,9 @@ impl Workspace {
         }
         self.action_menu = None;
         self.folder_menu = None;
-        cx.on_next_frame(window, |this, window, _| window.focus(&this.settings_focus));
+        cx.on_next_frame(window, |this, window, cx| {
+            window.focus(&this.settings_focus, cx)
+        });
         if self.fonts.is_empty() {
             self.fonts = desktop::system_fonts(cx);
         }
@@ -9137,7 +9175,7 @@ impl Workspace {
                         this.refresh_sherpa_status();
                         this.scan_asr_models(cx, false);
                     }
-                    window.focus(&this.settings_focus);
+                    window.focus(&this.settings_focus, cx);
                     this.settings_page = Some(target);
                     this.font_picker_open = false;
                     this.model_advanced_open = false;
@@ -9164,7 +9202,7 @@ impl Workspace {
                     this.settings_slider_drag = None;
                     this.font_picker_open = false;
                     this.model_advanced_open = false;
-                    window.focus(&this.focus);
+                    window.focus(&this.focus, cx);
                     cx.notify();
                 },
             )
@@ -9251,7 +9289,7 @@ impl Workspace {
                                             this.settings_slider_drag = None;
                                             this.font_picker_open = false;
                                             this.model_advanced_open = false;
-                                            window.focus(&this.focus);
+                                            window.focus(&this.focus, cx);
                                             cx.notify();
                                         },
                                     )),
@@ -10964,10 +11002,10 @@ impl Workspace {
                                 .update(cx, |field, cx| field.set_text("", cx));
                             let filter = this.font_filter.clone();
                             cx.on_next_frame(window, move |_, window, cx| {
-                                window.focus(&filter.focus_handle(cx))
+                                window.focus(&filter.focus_handle(cx), cx)
                             });
                         } else {
-                            window.focus(&this.settings_focus);
+                            window.focus(&this.settings_focus, cx);
                         }
                         cx.notify();
                     },
@@ -11121,7 +11159,7 @@ impl Workspace {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.update_settings(|settings| settings.ui_font = key.clone());
                                     this.font_picker_open = false;
-                                    window.focus(&this.settings_focus);
+                                    window.focus(&this.settings_focus, cx);
                                     cx.notify();
                                 }))
                                 .child(div().flex_1().min_w(px(0.)).truncate().child(label))
@@ -12233,7 +12271,7 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
                         this.diagnostics_open = false;
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         cx.notify();
                     }),
                 )
@@ -12541,7 +12579,7 @@ impl Workspace {
             }),
         )
         .w_full()
-        .track_scroll(self.queue_scroll.clone())
+        .track_scroll(&self.queue_scroll)
         .h(px((count as f32 * 38.0).clamp(38.0, 342.0)));
         Some(
             div()
@@ -12554,7 +12592,7 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
                         this.queue_open = false;
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         cx.notify();
                     }),
                 )
@@ -12605,7 +12643,7 @@ impl Workspace {
                                     cx,
                                     |this, _, window, cx| {
                                         this.queue_open = false;
-                                        window.focus(&this.focus);
+                                        window.focus(&this.focus, cx);
                                         cx.notify();
                                     },
                                 )),
@@ -13403,7 +13441,7 @@ impl Workspace {
                 move |this, window, cx| {
                     if !show_field && !loop_dialog {
                         this.dialog = None;
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         cx.notify();
                     }
                 },
@@ -13594,7 +13632,7 @@ impl Workspace {
                                         }
                                     }
                                     this.dialog = None;
-                                    window.focus(&this.focus);
+                                    window.focus(&this.focus, cx);
                                     cx.notify();
                                 },
                             )))
@@ -13688,7 +13726,7 @@ impl Workspace {
                                 |this, window, cx| {
                                     this.dialog = None;
                                     this.dialog_feedback = None;
-                                    window.focus(&this.focus);
+                                    window.focus(&this.focus, cx);
                                     cx.notify();
                                 },
                             ))
@@ -13785,7 +13823,7 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
                         this.picker = None;
-                        window.focus(&this.focus);
+                        window.focus(&this.focus, cx);
                         cx.notify();
                     }),
                 )
@@ -13918,7 +13956,7 @@ impl Workspace {
                                     cx,
                                     |this, window, cx| {
                                         this.picker = None;
-                                        window.focus(&this.focus);
+                                        window.focus(&this.focus, cx);
                                         cx.notify();
                                     },
                                 ))
@@ -14993,7 +15031,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .w(relative(0.38))
-                                    .flex_grow()
+                                    .flex_grow(1.0)
                                     .min_w(px(0.))
                                     .text_size(px(12.))
                                     .text_color(theme_color(MUTED))

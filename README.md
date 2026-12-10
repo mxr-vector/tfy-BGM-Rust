@@ -2,7 +2,7 @@
 
 > **分支定位**：本仓库是 `tfy-bgm` 的 **GPUI 分支**。
 > 功能范围跟随主线（Tauri 版），但客户端与界面**用 Rust 实现**：
-> 基于 [GPUI 0.2.2](https://gpui.rs)（Zed 的 GPU UI），不使用 WebView、Node 运行时或前端构建链。
+> 基于 [GPUI 0.3.0](https://gpui.rs)（Zed 的 GPU UI），不使用 WebView、Node 运行时或前端构建链。
 >
 > 主线实现在 Tauri 侧。GPUI 分支同步业务行为，界面采用独立的原生设计。
 > 两者共用同一套曲库核心逻辑（`core/`，来自主线的 `bgm-core`）。
@@ -60,7 +60,7 @@ CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型
 
 | 内容 | 位置 | 说明 |
 | :--- | :--- | :--- |
-| 应用入口 | `src/main.rs` | GPUI `Application` 启动、窗口选项、全局快捷键绑定 |
+| 应用入口 | `src/main.rs` | `gpui_platform::application()` 启动、窗口选项、全局快捷键绑定 |
 | 设计规范 | `docs/ui-design.md`、`src/design.rs` | 页面结构、状态、色彩与封套组件 |
 | 键盘动作 | `src/actions.rs` | `gpui::actions!` 声明，按上下文区分曲库/输入框/对话框 |
 | 界面视图 | `src/view.rs` | `Workspace` 的 `Render` 实现：面板、菜单、节目单页、壁纸层与播放器 |

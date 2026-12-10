@@ -18,7 +18,7 @@ enum VideoBackend {
 
 pub enum VideoFrame {
     #[cfg(target_os = "macos")]
-    Surface(core_video::pixel_buffer::CVPixelBuffer),
+    Surface(objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>),
     Image(Arc<RenderImage>),
 }
 

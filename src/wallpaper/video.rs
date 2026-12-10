@@ -1,6 +1,7 @@
 //! AVFoundation 播放时钟与 GPUI 的 CoreVideo 视频帧。
 
 use std::path::Path;
+use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ use objc2::encode::{Encode, Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
+use objc2_core_foundation::CFRetained;
 use objc2_foundation::{NSDictionary, NSNumber, NSRect, NSString, NSURL};
 
 #[link(name = "AVFoundation", kind = "framework")]
@@ -49,7 +51,7 @@ struct PixelBufferOpaque {
 }
 
 unsafe impl RefEncode for PixelBufferOpaque {
-    const ENCODING_REF: Encoding = Encoding::Struct("__CVBuffer", &[]);
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CVBuffer", &[]));
 }
 
 impl MediaTime {
@@ -170,7 +172,11 @@ impl Video {
         })
     }
 
-    pub fn poll(&mut self, active: bool, blur: u32) -> Result<Option<CVPixelBuffer>, String> {
+    pub fn poll(
+        &mut self,
+        active: bool,
+        blur: u32,
+    ) -> Result<Option<CFRetained<objc2_core_video::CVPixelBuffer>>, String> {
         self.blur.store(blur, Ordering::Relaxed);
         if !active {
             self.set_playing(false);
@@ -229,9 +235,17 @@ impl Video {
         {
             return Err("视频像素格式无法绘制".into());
         }
+        let surface = unsafe {
+            let raw = NonNull::new_unchecked(
+                pixels
+                    .as_concrete_TypeRef()
+                    .cast::<objc2_core_video::CVPixelBuffer>(),
+            );
+            CFRetained::retain(raw)
+        };
         self.received_frame = true;
         self.waiting_since = None;
-        Ok(Some(pixels))
+        Ok(Some(surface))
     }
 
     fn set_playing(&mut self, playing: bool) {

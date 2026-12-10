@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{ContentMask, Font, ScrollWheelEvent, TextAlign, WrappedLine, canvas, size};
+use gpui::{ContentMask, Font, ScrollEvent, TextAlign, WrappedLine, canvas, size};
 
 use super::*;
 use crate::design::{ACCENT, FAINT, theme_color};
@@ -24,7 +24,7 @@ impl Viewport {
         self.preferred_x = None;
     }
 
-    pub(super) fn scroll(&mut self, event: &ScrollWheelEvent, bounds: Bounds<Pixels>) -> bool {
+    pub(super) fn scroll(&mut self, event: &ScrollEvent, bounds: Bounds<Pixels>) -> bool {
         let Some(layout) = &self.layout else {
             return false;
         };

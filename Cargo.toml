@@ -19,7 +19,9 @@ dirs = "6"
 # 在线朗读：Microsoft Edge Read Aloud 的 WebSocket 客户端（无需下载模型）。
 edge-tts-rust = "0.1.7"
 fastrand = "2"
-gpui = "0.2.2"
+gpui = "0.3.0"
+# gpui 提供 App/Window/UI，gpui_platform 按系统选择原生后端。
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
 http = "1"
 httparse = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -51,6 +53,9 @@ core-foundation = "0.10"
 core-video = "0.4"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAccessibility", "NSAlert", "NSApplication", "NSImage", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSEvent", "NSFont", "NSFontManager", "NSMenu", "NSMenuItem", "NSResponder", "NSScrollView", "NSScreen", "NSText", "NSTextView", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation"] }
+objc2-core-foundation = "=0.3.2"
+# 视频壁纸把 CoreVideo 像素缓冲交给 gpui::surface，类型与 SurfaceSource 对齐。
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSCharacterSet", "NSData", "NSDictionary", "NSLocale", "NSObject", "NSObjCRuntime", "NSRange", "NSString", "NSNotification", "NSURL", "NSValue"] }
 raw-window-handle = "0.6"
 

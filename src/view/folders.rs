@@ -25,14 +25,14 @@ impl Workspace {
         self.folder_menu = None;
         self.folders_warnings_open = false;
         self.folders_modal_open = true;
-        window.focus(&self.folders_focus);
+        window.focus(&self.folders_focus, cx);
         cx.notify();
     }
 
     pub(super) fn close_folders_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folders_modal_open = false;
         self.folder_menu = None;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -563,7 +563,7 @@ impl Workspace {
             |this, window, cx| {
                 if this.folder_menu.is_some() {
                     this.folder_menu = None;
-                    window.focus(&this.folders_focus);
+                    window.focus(&this.folders_focus, cx);
                 } else {
                     this.close_folders_modal(window, cx);
                 }

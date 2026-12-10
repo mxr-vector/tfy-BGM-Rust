@@ -636,7 +636,7 @@ impl Workspace {
 
     fn focus_speech_script(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.speech_tools.scroll.scroll_to_top_of_item(0);
-        window.focus(&self.speech_tools.editor.focus_handle(cx));
+        window.focus(&self.speech_tools.editor.focus_handle(cx), cx);
         cx.notify();
     }
 

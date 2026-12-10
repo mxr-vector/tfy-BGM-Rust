@@ -8,9 +8,9 @@ use std::ops::Range;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ScrollWheelEvent,
-    ShapedLine, SharedString, Style, Subscription, TextRun, UTF16Selection, UnderlineStyle, Window,
-    fill, point, prelude::*, px, relative,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ScrollEvent,
+    ShapedLine, SharedString, Style, Subscription, TextAlign, TextRun, UTF16Selection,
+    UnderlineStyle, Window, fill, point, prelude::*, px, relative,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -236,7 +236,7 @@ impl TextField {
         self.vertical(1., true, cx);
     }
 
-    fn scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         if let (Some(bounds), Some(viewport)) = (self.last_bounds, &mut self.multiline)
             && viewport.scroll(event, bounds)
         {
@@ -353,7 +353,7 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         if self.multiline.is_some() {
-            window.focus(&self.focus_handle);
+            window.focus(&self.focus_handle, cx);
         }
         self.is_selecting = true;
         if event.click_count >= 3 {
@@ -701,14 +701,6 @@ struct PrepaintState {
     scroll_x: Pixels,
 }
 
-impl gpui::IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextElement {
     type RequestLayoutState = ();
     type PrepaintState = PrepaintState;
@@ -832,6 +824,8 @@ impl Element for TextElement {
         line.paint(
             point(bounds.left() - prepaint.scroll_x, bounds.top()),
             window.line_height(),
+            TextAlign::default(),
+            None,
             window,
             cx,
         )
@@ -909,7 +903,7 @@ impl gpui::Render for TextField {
                     .on_action(cx.listener(Self::down))
                     .on_action(cx.listener(Self::select_up))
                     .on_action(cx.listener(Self::select_down))
-                    .on_scroll_wheel(cx.listener(Self::scroll))
+                    .on_scroll(cx.listener(Self::scroll))
                     .child(multiline::element(cx.entity()))
             })
             .when(!multiline, |field| {

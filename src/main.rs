@@ -24,8 +24,8 @@ mod wallpaper;
 mod watch;
 
 use gpui::{
-    App, Application, Bounds, Focusable, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions,
-    point, prelude::*, px, size,
+    App, Bounds, Focusable, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, point,
+    prelude::*, px, size,
 };
 
 use crate::actions::{
@@ -76,7 +76,7 @@ fn main() {
     let wake_rx = instance
         .as_mut()
         .and_then(desktop::SingleInstance::take_receiver);
-    Application::new()
+    gpui_platform::application()
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
             #[cfg(target_os = "macos")]
@@ -86,49 +86,53 @@ fn main() {
             cx.on_action(|_: &Quit, cx| cx.quit());
 
             let bounds = Bounds::centered(None, size(px(1240.), px(820.)), cx);
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        titlebar: Some(TitlebarOptions {
-                            title: Some("听风吟 · TFY BGM".into()),
-                            appears_transparent: true,
-                            traffic_light_position: Some(point(px(18.), px(27.))),
-                        }),
-                        window_min_size: Some(size(px(1020.), px(680.))),
-                        ..Default::default()
-                    },
-                    |window, cx| {
-                        let workspace = cx.new(|cx| Workspace::new(cx));
-                        let title = workspace.read(cx).window_title();
-                        window.set_window_title(&title);
-                        window.focus(&workspace.focus_handle(cx));
-                        workspace
-                    },
-                )
-                .unwrap();
-            window
-                .update(cx, |workspace, window, cx| {
-                    workspace.install_desktop(window, cx);
-                    if let Some(mut wake_rx) = wake_rx {
-                        let mut context = window.to_async(cx);
-                        let weak = cx.entity().downgrade();
-                        cx.spawn(async move |_, _| {
-                            while wake_rx.recv().await.is_some() {
-                                let _ = context.update(|window, cx| {
-                                    desktop::unhide_and_focus_app();
-                                    let _ = weak.update(cx, |_, cx| {
-                                        cx.activate(true);
-                                        window.activate_window();
-                                        cx.notify();
+            cx.spawn(async move |cx| {
+                let window = cx
+                    .open_window(
+                        WindowOptions {
+                            window_bounds: Some(WindowBounds::Windowed(bounds)),
+                            titlebar: Some(TitlebarOptions {
+                                title: Some("听风吟 · TFY BGM".into()),
+                                appears_transparent: true,
+                                traffic_light_position: Some(point(px(18.), px(27.))),
+                            }),
+                            window_min_size: Some(size(px(1020.), px(680.))),
+                            ..Default::default()
+                        },
+                        |window, cx| {
+                            let workspace = cx.new(|cx| Workspace::new(cx));
+                            let title = workspace.read(cx).window_title();
+                            window.set_window_title(&title);
+                            window.focus(&workspace.focus_handle(cx), cx);
+                            workspace
+                        },
+                    )
+                    .await?;
+                window
+                    .update(cx, |workspace, window, cx| {
+                        workspace.install_desktop(window, cx);
+                        if let Some(mut wake_rx) = wake_rx {
+                            let mut context = window.to_async(cx);
+                            let weak = cx.entity().downgrade();
+                            cx.spawn(async move |_, _| {
+                                while wake_rx.recv().await.is_some() {
+                                    let _ = context.update(|window, cx| {
+                                        desktop::unhide_and_focus_app();
+                                        let _ = weak.update(cx, |_, cx| {
+                                            cx.activate(true);
+                                            window.activate_window();
+                                            cx.notify();
+                                        });
                                     });
-                                });
-                            }
-                        })
-                        .detach();
-                    }
-                })
-                .ok();
+                                }
+                            })
+                            .detach();
+                        }
+                    })
+                    .ok();
+                Ok::<_, anyhow::Error>(())
+            })
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
     drop(instance);
@@ -206,6 +210,7 @@ fn install_menus(cx: &mut App) {
     cx.set_menus(vec![
         Menu {
             name: "听风吟".into(),
+            disabled: false,
             items: vec![
                 MenuItem::action("设置…", OpenSettings),
                 MenuItem::separator(),
@@ -214,6 +219,7 @@ fn install_menus(cx: &mut App) {
         },
         Menu {
             name: "文件".into(),
+            disabled: false,
             items: vec![
                 MenuItem::action("导入音乐…", action::ImportMusic),
                 MenuItem::action("管理音乐文件夹…", action::OpenFolders),
@@ -222,6 +228,7 @@ fn install_menus(cx: &mut App) {
         },
         Menu {
             name: "编辑".into(),
+            disabled: false,
             items: vec![
                 MenuItem::os_action("剪切", Cut, OsAction::Cut),
                 MenuItem::os_action("复制", Copy, OsAction::Copy),
@@ -233,6 +240,7 @@ fn install_menus(cx: &mut App) {
         },
         Menu {
             name: "前往".into(),
+            disabled: false,
             items: vec![
                 MenuItem::action("音乐库", action::OpenLibrary),
                 MenuItem::action("我的收藏", action::OpenFavorites),
@@ -246,6 +254,7 @@ fn install_menus(cx: &mut App) {
         },
         Menu {
             name: "播放".into(),
+            disabled: false,
             items: vec![
                 MenuItem::action("播放或暂停", PlayPause),
                 MenuItem::action("上一首", action::PreviousTrack),
