@@ -10,7 +10,7 @@ import {
 import { withAlpha } from '@/lib/format';
 import { guardLibraryPlayback } from '@/composables/useScheduler';
 import { smartPickSong } from '@/stores/queue';
-import { playSong, playSongWithMode } from '@/stores/player';
+import { playSongWithMode } from '@/stores/player';
 import { categoryById, state, visibleSongs } from '@/stores/state';
 import Icon from '@/components/Icon.vue';
 
@@ -112,7 +112,7 @@ const info = computed(() => {
 function playAll(): void {
   if (guardLibraryPlayback()) return;
   const songs = list.value;
-  if (songs.length > 0) playSong(songs[0]!, songs, true);
+  if (songs.length > 0) playSongWithMode(songs[0]!, songs, PLAY_MODES.sequence);
 }
 
 function shuffle(): void {
@@ -159,7 +159,7 @@ function shuffle(): void {
           :disabled="list.length === 0"
           @click="playAll"
         >
-          <Icon name="play-fill" /><span>全部播放 ({{ list.length }})</span>
+          <Icon name="play-fill" /><span>顺序播放 ({{ list.length }})</span>
         </button>
         <button
           type="button"
@@ -168,7 +168,7 @@ function shuffle(): void {
           :disabled="list.length === 0"
           @click="shuffle"
         >
-          <Icon name="shuffle" /><span>随机试听</span>
+          <Icon name="shuffle" /><span>随机播放</span>
         </button>
       </div>
       <p class="hero-description" :title="info.description">{{ info.description }}</p>

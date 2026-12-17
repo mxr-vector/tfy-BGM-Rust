@@ -5,7 +5,6 @@ import { SORT_KEYS } from '@/lib/constants';
 import type { SortBy } from '@/lib/types';
 import { openImport, busyAction } from '@/stores/actions';
 import { openSettings } from '@/stores/settings';
-import { setSearch } from '@/stores/library';
 import { setSortBy } from '@/stores/prefs';
 import { state } from '@/stores/state';
 import {
@@ -17,7 +16,6 @@ import AppDropdown from '@/components/AppDropdown.vue';
 import Icon from '@/components/Icon.vue';
 import WindowControls from './WindowControls.vue';
 
-const searchInput = ref<HTMLInputElement | null>(null);
 const wallpaperTrigger = ref<HTMLButtonElement | null>(null);
 const sortOpen = ref(false);
 const sortMenu = ref<HTMLElement | null>(null);
@@ -31,30 +29,6 @@ const sortLabel = computed(() =>
 );
 
 const importing = computed(() => busyAction.value !== null);
-
-function onSearchInput(event: Event): void {
-  setSearch((event.target as HTMLInputElement).value);
-}
-
-function clearSearch(): void {
-  setSearch('');
-  searchInput.value?.focus();
-  requestAnimationFrame(() => searchInput.value?.select());
-}
-
-function onSearchKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault();
-    searchInput.value?.blur();
-  } else if (event.key === 'Escape') {
-    if (state.search) {
-      event.preventDefault();
-      setSearch('');
-    } else {
-      searchInput.value?.blur();
-    }
-  }
-}
 
 function toggleSortMenu(): void {
   sortOpen.value = !sortOpen.value;
@@ -111,43 +85,6 @@ function toggleWallpaper(): void {
         <span class="brand-title" id="brand-title">{{ config.brand.title }}</span>
         <span class="brand-subtitle" id="brand-subtitle">{{ config.brand.subtitle }}</span>
       </div>
-    </div>
-
-    <div
-      class="search-box"
-      :class="{ 'has-value': state.search.length > 0 }"
-      data-tauri-drag-region="false"
-    >
-      <Icon name="search" class="search-icon" />
-      <input
-        id="search-input"
-        ref="searchInput"
-        class="search-input"
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder="搜索曲名或风格，如 欢快 / 古风 / 史诗"
-        :value="state.search"
-        @input="onSearchInput"
-        @keydown="onSearchKeydown"
-      />
-      <button
-        v-show="state.search.length > 0"
-        type="button"
-        class="clear-search-btn"
-        id="btn-clear-search"
-        title="清除搜索"
-        @click="clearSearch"
-      >
-        <Icon name="x" />
-      </button>
-      <kbd
-        class="search-kbd"
-        id="search-confirm-hint"
-        title="回车确认搜索 · 按 / 快速聚焦"
-        aria-label="按 / 快速聚焦搜索"
-        >/</kbd
-      >
     </div>
 
     <div class="top-actions">

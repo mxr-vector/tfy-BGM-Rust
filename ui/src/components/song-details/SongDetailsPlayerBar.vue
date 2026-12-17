@@ -21,6 +21,7 @@ import {
   toggleMute,
   togglePlay,
 } from '@/stores/player';
+import { onlineFavoriteKeySet } from '@/stores/online-music';
 import { categoryById, state, visibleSongs } from '@/stores/state';
 import Icon from '@/components/Icon.vue';
 
@@ -42,9 +43,12 @@ const volumeIcon = computed(() => {
   if (effectiveVolume.value === 0) return 'volume-mute';
   return effectiveVolume.value < 0.5 ? 'volume-low' : 'volume';
 });
-const isFavorite = computed(() =>
-  Boolean(song.value) && state.favorites.has(song.value!.key),
-);
+const isFavorite = computed(() => {
+  const current = song.value;
+  if (!current) return false;
+  if (current.online) return onlineFavoriteKeySet.value.has(current.key);
+  return state.favorites.has(current.key);
+});
 const rates = computed(() => playerConfig().rates);
 const currentRate = computed(() => state.prefs?.playbackRate ?? 1);
 const mode = computed(() => modeMeta(state.prefs?.playMode ?? PLAY_MODES.sequence));

@@ -44,6 +44,36 @@ let failureStreak = 0;
 
 type EndedHandler = () => boolean;
 let endedHandler: EndedHandler | null = null;
+let onlineTrackLoader: ((song: Song) => Promise<Song>) | null = null;
+let onlineFavoriteHandler: ((song: Song) => void | Promise<void>) | null = null;
+let pendingOnlineKey: string | null = null;
+let pendingOnlineAutoplay = false;
+let selectionEpoch = 0;
+
+/** 在线队列中的曲目尚未缓存时，由在线音源模块按需解析本地缓存路径。 */
+export function setOnlineTrackLoader(loader: ((song: Song) => Promise<Song>) | null): void {
+  onlineTrackLoader = loader;
+}
+
+/** 在线曲目的收藏由在线音源模块处理（记录请求链接），避免写入本地收藏偏好。 */
+export function setOnlineFavoriteHandler(
+  handler: ((song: Song) => void | Promise<void>) | null,
+): void {
+  onlineFavoriteHandler = handler;
+}
+
+/** 当前播放选择代际；异步下载结果完成时据此丢弃已被更新选择取代的请求。 */
+export function playbackSelectionEpoch(): number {
+  return selectionEpoch;
+}
+
+/** 标记一次新的播放意图（例如在线曲目开始下载前），使旧的在线加载与播放请求失效。 */
+export function beginPlaybackSelection(): number {
+  selectionEpoch += 1;
+  pendingOnlineKey = null;
+  pendingOnlineAutoplay = false;
+  return selectionEpoch;
+}
 
 /**
  * 节目单在生效时段内接管「播完」行为：返回 true 表示已处理，不再自动跳下一首。
@@ -90,6 +120,8 @@ watch(
       if (hasSourceUrl() || isLoading()) stopPlayback();
       return;
     }
+    // 在线队列曲目由 playSong 里的 loadSongSource 按需解析，等待缓存期间不再重复触发加载。
+    if (song.online && !song.path) return;
     if (isSourceLoaded(song.path)) {
       refreshLoopRegion();
       return;
@@ -153,10 +185,22 @@ export function playSong(
 ): void {
   if (!song) return;
 
+  selectionEpoch += 1;
+  if (pendingOnlineKey && pendingOnlineKey !== song.key) {
+    pendingOnlineKey = null;
+    pendingOnlineAutoplay = false;
+  }
   syncQueueForPlayback(song, newQueue);
 
   if (state.currentKey === song.key && state.currentSong) {
     if (!hasSourceUrl()) {
+      if (pendingOnlineKey === song.key) {
+        if (forcePlay) {
+          pendingOnlineAutoplay = true;
+          state.playing = true;
+        }
+        return;
+      }
       void loadSongSource(song, { autoplay });
     } else if (forcePlay) {
       rewindToStart();
@@ -201,16 +245,63 @@ async function loadSongSource(
     fadeInSeconds?: number;
   } = {},
 ): Promise<void> {
+  let shouldAutoplay = autoplay;
+  // 在线队列曲目先按需解析并缓存到本地，再走与本地曲目相同的解码 / 播放流程。
+  if (song.online && !song.path) {
+    if (!onlineTrackLoader) {
+      unloadSource();
+      state.playing = false;
+      failCurrent('在线音源未就绪');
+      return;
+    }
+    const selection = selectionEpoch;
+    pendingOnlineKey = song.key;
+    pendingOnlineAutoplay = shouldAutoplay;
+    // 等待下载期间立即停掉上一首并作废它的 ended 回调，避免旧音频顶着新标题继续播放或触发自动切歌。
+    unloadSource();
+    state.playing = shouldAutoplay;
+    try {
+      const resolved = await onlineTrackLoader(song);
+      if (state.currentSong?.key !== song.key || selection !== selectionEpoch) {
+        if (pendingOnlineKey === song.key) pendingOnlineKey = null;
+        return;
+      }
+      if (pendingOnlineKey === song.key) {
+        shouldAutoplay = pendingOnlineAutoplay;
+        pendingOnlineKey = null;
+      }
+      if (!resolved.path) {
+        unloadSource();
+        state.playing = false;
+        failCurrent('在线音频缓存失败');
+        return;
+      }
+      song.path = resolved.path;
+      if (resolved.fileName) song.fileName = resolved.fileName;
+      if (state.currentSong) state.currentSong.path = song.path;
+    } catch (error) {
+      if (state.currentSong?.key !== song.key || selection !== selectionEpoch) {
+        if (pendingOnlineKey === song.key) pendingOnlineKey = null;
+        return;
+      }
+      if (pendingOnlineKey === song.key) pendingOnlineKey = null;
+      unloadSource();
+      state.playing = false;
+      failCurrent(`无法获取在线音频（${normalizeError(error)}）`);
+      return;
+    }
+  }
   // 整曲解码为 float32 PCM：48kHz 立体声约 23MB/分钟，过长曲目会撑爆 WebView 内存。
   const seconds = (song.durationMs ?? 0) / 1000;
   if (seconds > MAX_DECODE_SECONDS) {
     unloadSource();
+    state.playing = false;
     failCurrent(`时长 ${formatTime(seconds)} 超过 ${MAX_DECODE_SECONDS / 60} 分钟，整曲解码内存占用过高`);
     return;
   }
   applyPrefsToAudio();
   const outcome = await loadSource(song.path, {
-    autoplay,
+    autoplay: shouldAutoplay,
     restoreTime,
     loop: loopRegionFor(song),
     crossfadeSeconds: crossfade,
@@ -222,12 +313,24 @@ async function loadSongSource(
   if (outcome.status === 'failed') {
     // 失败时先卸载，避免 UI 暂停但旧音频仍在播放。
     unloadSource();
+    if (song.online && song.path) {
+      const failedPath = song.path;
+      song.path = '';
+      if (state.currentSong) state.currentSong.path = '';
+      void invoke(COMMANDS.invalidateOnlineAudio, { path: failedPath }).catch(() => undefined);
+    }
     failCurrent(`无法读取音频（${normalizeError(outcome.error)}）`);
   }
 }
 
 export function togglePlay(): void {
   if (!state.currentSong) return;
+  // 在线曲目下载期间没有音频源可暂停：记录用户的显式暂停 / 播放意图，等下载完成后再按意图播放。
+  if (pendingOnlineKey && pendingOnlineKey === state.currentKey) {
+    pendingOnlineAutoplay = !pendingOnlineAutoplay;
+    state.playing = pendingOnlineAutoplay;
+    return;
+  }
   if (state.playing) pausePlayback();
   else startPlayback();
 }
@@ -305,6 +408,9 @@ function failCurrent(reason: string): void {
 }
 
 function stopPlayback(): void {
+  selectionEpoch += 1;
+  pendingOnlineKey = null;
+  pendingOnlineAutoplay = false;
   unloadSource();
   state.currentSong = null;
   state.currentKey = null;
@@ -396,7 +502,12 @@ export function cyclePlayMode(): void {
 }
 
 export function toggleCurrentFavorite(): void {
-  if (!state.currentKey) return;
+  const song = state.currentSong;
+  if (!state.currentKey || !song) return;
+  if (song.online) {
+    if (onlineFavoriteHandler) void onlineFavoriteHandler(song);
+    return;
+  }
   toggleFavorite(state.currentKey);
 }
 

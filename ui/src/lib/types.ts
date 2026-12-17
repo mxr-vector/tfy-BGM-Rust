@@ -11,6 +11,65 @@ export interface Song {
   album?: string;
   genre?: string;
   durationMs?: number;
+  /** 在线试听生成的临时曲目：仅存在于播放队列，不参与本地曲库持久化。 */
+  online?: boolean;
+}
+
+export interface OnlineSourceInfo {
+  id: string;
+  name: string;
+  lxSource: string;
+  scriptPath: string;
+  defaultQuality: string;
+  qualities: string[];
+  ready: boolean;
+  error: string | null;
+}
+
+export interface OnlineTrack {
+  platform: string;
+  platformName: string;
+  id: string;
+  name: string;
+  artist: string;
+  artists: string[];
+  album: string;
+  durationMs: number;
+  cover: string | null;
+  qualities: string[];
+  mid?: string | null;
+  mediaMid?: string | null;
+  rid?: string | null;
+  hash?: string | null;
+  albumId?: string | null;
+}
+
+export interface OnlineSourceStatus {
+  id: string;
+  name: string;
+  ok: boolean;
+  error: string | null;
+  count: number;
+  elapsedMs: number;
+}
+
+export interface OnlineSearchResponse {
+  tracks: OnlineTrack[];
+  sources: OnlineSourceStatus[];
+}
+
+export interface OnlineAudio {
+  path: string;
+  size: number;
+  mime: string;
+}
+
+/** 已收藏的在线曲目：保存曲目信息与收藏时记录的音频请求链接。 */
+export interface OnlineFavorite {
+  track: OnlineTrack;
+  requestUrl: string;
+  quality: string;
+  createdAtMs: number;
 }
 
 export interface CategorySummary {
@@ -134,6 +193,10 @@ export interface Prefs {
   lastAsrModel: string | null;
   /** 上次确认的人声分离模型 id；每次生成前仍会再次确认。 */
   separationModel: string | null;
+  /** 在线音源脚本拉取优先使用的国内代理地址。 */
+  musicSourceDefaultProxy: string;
+  /** 默认代理不可访问时随机轮换重试的代理池。 */
+  musicSourceProxies: string[];
   /** 桌面歌词开关；由后端维护，模型可用时随启动恢复。 */
   desktopLyricsEnabled: boolean;
   /** 字幕预览偏好格式。 */

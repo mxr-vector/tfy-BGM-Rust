@@ -35,16 +35,21 @@ export function replaceLibrary(snapshot: LibrarySnapshot): void {
 
   const songsByKey = new Map(snapshot.songs.map((song) => [song.key, song]));
   state.queue = state.queue
-    .map((item) => songsByKey.get(item.key))
+    .map((item) => (item.online ? item : songsByKey.get(item.key)))
     .filter((song): song is NonNullable<typeof song> => Boolean(song));
 
   if (state.currentKey) {
-    const fresh = songsByKey.get(state.currentKey) ?? null;
-    state.currentSong = fresh;
-    if (!fresh) {
-      state.currentKey = null;
-    } else {
+    // 在线试听曲目不在本地快照中，刷新曲库时保持当前播放不被打断。
+    if (state.currentSong?.online) {
       state.queueIndex = state.queue.findIndex((song) => song.key === state.currentKey);
+    } else {
+      const fresh = songsByKey.get(state.currentKey) ?? null;
+      state.currentSong = fresh;
+      if (!fresh) {
+        state.currentKey = null;
+      } else {
+        state.queueIndex = state.queue.findIndex((song) => song.key === state.currentKey);
+      }
     }
   }
 

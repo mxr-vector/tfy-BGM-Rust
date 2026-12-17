@@ -1009,6 +1009,104 @@ pub async fn save_playlist_migration_text(
     .map_err(|_| "保存歌单文本任务未能完成".to_owned())?
 }
 
+fn online_music_cache_dir(app: &AppHandle) -> CommandResult<PathBuf> {
+    app.path()
+        .app_cache_dir()
+        .map_err(|error| format!("无法定位缓存目录：{error}"))
+}
+
+fn online_proxy_config(state: &AppState) -> crate::music_source_adaptor::proxy::ProxyConfig {
+    let (default_proxy, proxies) = state.music_source_proxy_config();
+    crate::music_source_adaptor::proxy::ProxyConfig::new(default_proxy, proxies)
+}
+
+/// 当前在线音源清单与脚本加载状态（不触发网络请求）。
+#[tauri::command]
+pub fn online_music_sources() -> Vec<crate::music_source_adaptor::SourceInfo> {
+    crate::music_source_adaptor::sources()
+}
+
+/// 并发加载各平台 LX 脚本；单个平台失败不影响其它音源。
+#[tauri::command]
+pub async fn prepare_online_music_sources(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> CommandResult<Vec<crate::music_source_adaptor::SourceInfo>> {
+    let cache_dir = online_music_cache_dir(&app)?;
+    let config = online_proxy_config(&state);
+    Ok(crate::music_source_adaptor::prepare(cache_dir, config, force.unwrap_or(false)).await)
+}
+
+/// 聚合搜索多个在线平台；各平台结果与失败原因分别返回。
+#[tauri::command]
+pub async fn search_online_music(
+    keyword: String,
+    platforms: Option<Vec<String>>,
+) -> crate::music_source_adaptor::SearchResponse {
+    crate::music_source_adaptor::search(&keyword, platforms).await
+}
+
+fn online_favorites_path(app: &AppHandle) -> CommandResult<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .map(|dir| dir.join("online-favorites.json"))
+        .map_err(|error| format!("无法定位配置目录：{error}"))
+}
+
+/// 已收藏的在线曲目（含收藏时记录的请求链接）。
+#[tauri::command]
+pub fn list_online_favorites(
+    app: AppHandle,
+) -> CommandResult<Vec<crate::music_source_adaptor::favorites::OnlineFavorite>> {
+    let path = online_favorites_path(&app)?;
+    Ok(crate::music_source_adaptor::favorites::load(&path))
+}
+
+/// 切换在线曲目收藏状态；新增收藏时先解析并记录音频请求链接。
+#[tauri::command]
+pub async fn toggle_online_favorite(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: crate::music_source_adaptor::OnlineTrack,
+    quality: Option<String>,
+) -> CommandResult<Vec<crate::music_source_adaptor::favorites::OnlineFavorite>> {
+    let path = online_favorites_path(&app)?;
+    let cache_dir = online_music_cache_dir(&app)?;
+    let config = online_proxy_config(&state);
+    crate::music_source_adaptor::favorites::toggle_favorite(&path, &track, || {
+        let track = track.clone();
+        let quality = quality.clone();
+        let cache_dir = cache_dir.clone();
+        let config = config.clone();
+        async move {
+            crate::music_source_adaptor::resolve_request_url(&track, quality, &cache_dir, &config)
+                .await
+                .map_err(|error| format!("收藏失败，无法记录请求链接：{error}"))
+        }
+    })
+    .await
+}
+
+/// 解码失败的在线音频缓存：删除该文件，下次播放时重新解析下载。
+#[tauri::command]
+pub fn invalidate_online_audio(app: AppHandle, path: String) -> CommandResult<()> {
+    crate::music_source_adaptor::invalidate_audio_cache(&app, &path)
+}
+
+/// 经 LX 音源兼容层解析播放地址并缓存到本地，返回可直接播放的本地文件。
+#[tauri::command]
+pub async fn fetch_online_music(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: crate::music_source_adaptor::OnlineTrack,
+    quality: Option<String>,
+) -> CommandResult<crate::music_source_adaptor::OnlineAudio> {
+    let cache_dir = online_music_cache_dir(&app)?;
+    let config = online_proxy_config(&state);
+    crate::music_source_adaptor::fetch_audio(&app, &track, quality, &cache_dir, &config).await
+}
+
 /// 读取某曲目已生成的字幕；「桌面歌词」与字幕页据此显示歌词行。
 #[tauri::command]
 pub fn subtitle_for_track(app: AppHandle, key: String) -> Option<subtitles::StoredSubtitle> {

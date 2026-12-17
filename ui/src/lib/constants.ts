@@ -26,6 +26,13 @@ export const COMMANDS = {
   searchLibraryByRecording: 'search_library_by_recording',
   deleteAudioDuplicates: 'delete_audio_duplicates',
   parsePlaylistMigrationSource: 'parse_playlist_migration_source',
+  onlineMusicSources: 'online_music_sources',
+  prepareOnlineMusicSources: 'prepare_online_music_sources',
+  searchOnlineMusic: 'search_online_music',
+  fetchOnlineMusic: 'fetch_online_music',
+  listOnlineFavorites: 'list_online_favorites',
+  toggleOnlineFavorite: 'toggle_online_favorite',
+  invalidateOnlineAudio: 'invalidate_online_audio',
   savePlaylistMigrationText: 'save_playlist_migration_text',
   exportInfo: 'export_info',
   exportTrack: 'export_track',
@@ -154,6 +161,18 @@ export const HERO_KINDS = {
 export type HeroKind = (typeof HERO_KINDS)[keyof typeof HERO_KINDS];
 
 /** 未取到分类颜色时的主题绿。 */
+/** 在线音源脚本默认代理（与后端 Prefs 默认值保持一致）。 */
+export const DEFAULT_MUSIC_SOURCE_PROXY = 'https://gh.llkk.cc/';
+/** 在线音源代理池默认值（与后端 Prefs 默认值保持一致）。 */
+export const DEFAULT_MUSIC_SOURCE_PROXIES = [
+  'https://gh.llkk.cc/',
+  'https://github.moeyy.xyz/',
+  'https://ghproxy.cn/',
+  'https://gh.api.99988866.xyz/',
+  'https://ghp.ci/',
+  'https://ghproxy.net/',
+] as const;
+
 export const DEFAULT_ACCENT = '#19d98b';
 /** 收藏页主题色。 */
 export const FAVORITES_ACCENT = '#ec4899';

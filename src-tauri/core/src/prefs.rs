@@ -56,6 +56,21 @@ pub const DEFAULT_TTS_MIRROR_URL: &str =
 pub const DEFAULT_CUDA_PYPI_MIRROR: &str = "https://pypi.tuna.tsinghua.edu.cn/simple";
 /// CUDA 环境安装默认使用的 PyTorch 轮子镜像源（南京大学）。
 pub const DEFAULT_CUDA_PYTORCH_MIRROR: &str = "https://mirrors.nju.edu.cn/pytorch/";
+/// 在线音源脚本拉取默认使用的国内 GitHub 代理地址。
+pub const DEFAULT_MUSIC_SOURCE_PROXY: &str = "https://gh.llkk.cc/";
+/// 默认代理不可访问时随机轮换的代理池（可在设置中修改）。
+pub const DEFAULT_MUSIC_SOURCE_PROXIES: [&str; 6] = [
+    "https://gh.llkk.cc/",
+    "https://github.moeyy.xyz/",
+    "https://ghproxy.cn/",
+    "https://gh.api.99988866.xyz/",
+    "https://ghp.ci/",
+    "https://ghproxy.net/",
+];
+/// 代理池条数上限。
+const MAX_MUSIC_SOURCE_PROXIES: usize = 16;
+/// 单个代理地址长度上限。
+const MAX_MUSIC_SOURCE_PROXY_LEN: usize = 256;
 /// CosyVoice3 的稳定模型 id，与运行时 `tts_models::SPECS` 保持一致。
 pub const TTS_COSYVOICE_MODEL_ID: &str = "cosyvoice3-0.5b-2512";
 /// 走 sherpa-onnx release（压缩包 + 平铺镜像）的 TTS 模型 id。
@@ -123,6 +138,31 @@ pub fn is_download_url(url: &str) -> bool {
     (lower.starts_with("http://") || lower.starts_with("https://"))
         && url.chars().count() <= MAX_DOWNLOAD_URL_LEN
         && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// 默认在线音源代理池。
+pub fn default_music_source_proxies() -> Vec<String> {
+    DEFAULT_MUSIC_SOURCE_PROXIES
+        .iter()
+        .map(|proxy| (*proxy).to_owned())
+        .collect()
+}
+
+/// 归一化单个代理地址：必须是无查询参数 / 片段的 HTTP(S) 地址，统一补齐结尾 `/`。
+fn normalize_music_source_proxy(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    if value.is_empty()
+        || value.chars().count() > MAX_MUSIC_SOURCE_PROXY_LEN
+        || !is_download_url(value)
+        || value.contains(['?', '#'])
+    {
+        return None;
+    }
+    let mut normalized = value.to_owned();
+    if !normalized.ends_with('/') {
+        normalized.push('/');
+    }
+    Some(normalized)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +302,12 @@ pub struct Prefs {
     /// 上次确认的人声分离模型 id；每次生成字幕前仍会再次让用户确认。
     pub separation_model: Option<String>,
 
+    // ---- 在线音源 ----
+    /// 拉取在线音源脚本时优先使用的国内代理地址。
+    pub music_source_default_proxy: String,
+    /// 默认代理不可访问时随机轮换重试的代理池。
+    pub music_source_proxies: Vec<String>,
+
     // ---- 桌面歌词 / 字幕 ----
     /// 桌面歌词开关；模型可用时随启动恢复。由歌词命令维护，整包保存不会覆盖。
     pub desktop_lyrics_enabled: bool,
@@ -315,6 +361,8 @@ impl Default for Prefs {
             cuda_pytorch_mirror: DEFAULT_CUDA_PYTORCH_MIRROR.to_owned(),
             last_asr_model: None,
             separation_model: None,
+            music_source_default_proxy: DEFAULT_MUSIC_SOURCE_PROXY.to_owned(),
+            music_source_proxies: default_music_source_proxies(),
             desktop_lyrics_enabled: false,
             subtitle_format: "srt".to_owned(),
             subtitle_separation_enabled: true,
@@ -517,6 +565,23 @@ impl Prefs {
                     && !id.contains(':')
                     && !id.split(['/', '\\']).any(|part| part == "..")
             });
+
+        let mut seen_proxy = HashSet::new();
+        let mut proxies: Vec<String> = self
+            .music_source_proxies
+            .iter()
+            .filter_map(|raw| normalize_music_source_proxy(raw))
+            .filter(|proxy| seen_proxy.insert(proxy.clone()))
+            .take(MAX_MUSIC_SOURCE_PROXIES)
+            .collect();
+        if proxies.is_empty() {
+            proxies = default_music_source_proxies();
+        }
+        self.music_source_proxies = proxies.clone();
+        self.music_source_default_proxy = normalize_music_source_proxy(
+            &self.music_source_default_proxy,
+        )
+        .unwrap_or_else(|| proxies[0].clone());
 
         self.subtitle_format = match self.subtitle_format.trim().to_ascii_lowercase().as_str() {
             "lrc" => "lrc".to_owned(),

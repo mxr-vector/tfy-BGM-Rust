@@ -11,7 +11,11 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { cachedFonts, fontOptions, loadSystemFonts, type FontOption } from '@/lib/fonts';
 import { formatBytes, normalizeError } from '@/lib/format';
-import { COMMANDS } from '@/lib/constants';
+import {
+  COMMANDS,
+  DEFAULT_MUSIC_SOURCE_PROXY,
+  DEFAULT_MUSIC_SOURCE_PROXIES,
+} from '@/lib/constants';
 import { showModal } from '@/lib/modal';
 import { invoke } from '@/lib/tauri';
 import { toast } from '@/lib/toast';
@@ -87,6 +91,7 @@ import {
   setUiFont,
   settingsOpen,
   settingsTab,
+  updatePrefs,
   type SettingsTab,
 } from '@/stores/settings';
 import { state } from '@/stores/state';
@@ -107,6 +112,7 @@ const TABS: { id: SettingsTab; label: string; hint: string; icon: string }[] = [
   { id: 'general', label: '常规', hint: '字体与系统集成', icon: 'sliders' },
   { id: 'playback', label: '播放', hint: '启动行为与输出', icon: 'wave' },
   { id: 'models', label: '模型', hint: 'ASR / TTS / 声纹', icon: 'chip' },
+  { id: 'music', label: '在线音源', hint: '代理池与脚本', icon: 'headphones' },
   { id: 'integrations', label: '第三方接入', hint: 'token / 接口 / CORS', icon: 'external' },
 ];
 
@@ -368,6 +374,72 @@ async function confirmDeleteModel(model: AsrModel): Promise<void> {
   await deleteAsrModel(model);
 }
 
+// ---------------- 在线音源 ----------------
+
+const musicDefaultProxy = ref(DEFAULT_MUSIC_SOURCE_PROXY);
+const musicProxiesText = ref(DEFAULT_MUSIC_SOURCE_PROXIES.join('\n'));
+
+function syncMusicSourceForm(): void {
+  const prefs = state.prefs;
+  musicDefaultProxy.value = prefs?.musicSourceDefaultProxy || DEFAULT_MUSIC_SOURCE_PROXY;
+  const proxies = prefs?.musicSourceProxies?.length
+    ? prefs.musicSourceProxies
+    : [...DEFAULT_MUSIC_SOURCE_PROXIES];
+  musicProxiesText.value = proxies.join('\n');
+}
+
+function resetMusicSourceDefaults(): void {
+  musicDefaultProxy.value = DEFAULT_MUSIC_SOURCE_PROXY;
+  musicProxiesText.value = DEFAULT_MUSIC_SOURCE_PROXIES.join('\n');
+  toast('已填入默认代理配置，点击「保存代理配置」生效', 'info');
+}
+
+function validateMusicProxy(value: string, label: string): string | null {
+  const source = value.trim();
+  if (!source) return `${label}不能为空`;
+  if (
+    !/^https?:\/\//i.test(source) ||
+    !URL.canParse(source) ||
+    /[\s\x00-\x1f\x7f]/.test(source) ||
+    Array.from(source).length > 256
+  ) {
+    return `${label}不是有效的 HTTP 或 HTTPS 地址`;
+  }
+  const url = new URL(source);
+  if (url.search || url.hash) return `${label}不能包含查询参数或片段`;
+  return null;
+}
+
+function saveMusicSourceProxies(): void {
+  const defaultProxy = musicDefaultProxy.value.trim();
+  const defaultError = validateMusicProxy(defaultProxy, '默认代理');
+  if (defaultError) {
+    toast(defaultError, 'error');
+    return;
+  }
+  const proxies = musicProxiesText.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (proxies.length === 0) {
+    toast('代理池至少保留一个地址', 'error');
+    return;
+  }
+  if (proxies.length > 16) {
+    toast('代理池最多 16 条，请删减后重试', 'error');
+    return;
+  }
+  for (let index = 0; index < proxies.length; index += 1) {
+    const error = validateMusicProxy(proxies[index]!, `代理池第 ${index + 1} 行`);
+    if (error) {
+      toast(error, 'error');
+      return;
+    }
+  }
+  updatePrefs({ musicSourceDefaultProxy: defaultProxy, musicSourceProxies: proxies });
+  toast('在线音源代理配置已保存', 'success');
+}
+
 function selectTab(tab: SettingsTab): void {
   settingsTab.value = tab;
   if (tab === 'general') void ensureFonts();
@@ -377,6 +449,7 @@ function selectTab(tab: SettingsTab): void {
     void refreshTtsModels();
     void refreshCudaMirrors();
   }
+  if (tab === 'music') syncMusicSourceForm();
   if (tab === 'integrations') void syncIntegrationForm();
 }
 
@@ -495,6 +568,7 @@ watch(settingsOpen, async (open) => {
     void refreshSoundEmbeddingStatus();
     void refreshAudioIndexStatus();
   } else if (ttsModels.value.length === 0) void refreshTtsModels();
+  if (settingsTab.value === 'music') syncMusicSourceForm();
   if (settingsTab.value === 'integrations') void syncIntegrationForm();
   await nextTick();
   panel.value?.focus();
@@ -521,7 +595,7 @@ watch(settingsOpen, async (open) => {
           <div class="settings-heading">
             <span class="settings-kicker"><Icon name="settings" /> SYSTEM SETTINGS</span>
             <h2 class="settings-title">基本系统配置</h2>
-            <p class="settings-sub">字体与系统集成 · 播放行为 · ASR 模型 · 第三方接入</p>
+            <p class="settings-sub">字体与系统集成 · 播放行为 · ASR 模型 · 在线音源 · 第三方接入</p>
           </div>
           <button
             type="button"
@@ -1125,8 +1199,75 @@ watch(settingsOpen, async (open) => {
               </div>
             </section>
 
+            <!-- ============ 在线音源 ============ -->
+            <section
+              v-else-if="settingsTab === 'music'"
+              class="settings-group"
+              role="tabpanel"
+              aria-label="在线音源"
+            >
+              <div class="settings-group-head">
+                <h3>在线音源</h3>
+                <p>在线音乐通过 LX 音源脚本取链；脚本经国内代理拉取，默认代理不可访问时在代理池随机轮换重试 2 次。</p>
+              </div>
+
+              <div class="settings-subgroup">
+                <div class="settings-subgroup-head">
+                  <h4>默认代理</h4>
+                  <span class="settings-muted">优先尝试</span>
+                </div>
+                <p class="settings-hint">
+                  代理前缀会拼接在 GitHub Raw 脚本地址前，例如
+                  <code>https://gh.llkk.cc/https://raw.githubusercontent.com/...</code>；为空或非法时回退默认值。
+                </p>
+                <div class="settings-token-row">
+                  <input
+                    v-model="musicDefaultProxy"
+                    class="settings-input"
+                    type="url"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="https://gh.llkk.cc/"
+                    aria-label="在线音源默认代理"
+                  />
+                </div>
+              </div>
+
+              <div class="settings-subgroup">
+                <div class="settings-subgroup-head">
+                  <h4>代理池</h4>
+                  <span class="settings-muted">每行一个 · 最多 16 条</span>
+                </div>
+                <p class="settings-hint">
+                  默认代理拉取失败后，从以下地址中随机选择未尝试的代理重新拉取，共重试 2 次；全部失败时仅该平台不可用，不影响其它平台。
+                </p>
+                <textarea
+                  v-model="musicProxiesText"
+                  class="settings-textarea"
+                  rows="7"
+                  spellcheck="false"
+                  placeholder="每行一个代理前缀，例如：&#10;https://gh.llkk.cc/"
+                  aria-label="在线音源代理池"
+                ></textarea>
+                <div class="settings-inline">
+                  <button type="button" class="settings-btn is-primary" @click="saveMusicSourceProxies">
+                    保存代理配置
+                  </button>
+                  <button type="button" class="settings-btn" @click="resetMusicSourceDefaults">
+                    恢复默认
+                  </button>
+                  <span class="settings-hint">保存后重新进入「在线音源」或点击「重新加载音源」生效。</span>
+                </div>
+              </div>
+            </section>
+
             <!-- ============ 第三方接入 ============ -->
-            <section v-else class="settings-group" role="tabpanel" aria-label="第三方接入">
+            <section
+              v-else-if="settingsTab === 'integrations'"
+              class="settings-group"
+              role="tabpanel"
+              aria-label="第三方接入"
+            >
               <div class="settings-group-head">
                 <h3>第三方接入</h3>
                 <p>本机 HTTP 接口的鉴权、接口说明与浏览器跨域策略。</p>

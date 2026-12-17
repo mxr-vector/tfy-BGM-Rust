@@ -8,6 +8,8 @@ mod library_root;
 mod library_watch;
 mod lyrics;
 mod models;
+mod music_source;
+mod music_source_adaptor;
 mod platform;
 mod playlist_migration;
 mod separation;
@@ -174,6 +176,13 @@ pub fn run() {
             commands::cancel_subtitle_generation,
             commands::export_subtitle,
             commands::parse_playlist_migration_source,
+            commands::online_music_sources,
+            commands::prepare_online_music_sources,
+            commands::search_online_music,
+            commands::fetch_online_music,
+            commands::list_online_favorites,
+            commands::toggle_online_favorite,
+            commands::invalidate_online_audio,
             commands::save_playlist_migration_text,
             commands::subtitle_for_track,
             commands::list_subtitles,

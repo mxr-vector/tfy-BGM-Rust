@@ -38,6 +38,7 @@ import {
   toggleMute,
   togglePlay,
 } from '@/stores/player';
+import { onlineFavoriteKeySet } from '@/stores/online-music';
 import { categoryById, state, visibleSongs } from '@/stores/state';
 import AppDropdown from '@/components/AppDropdown.vue';
 import ExportSettingsPopover from './ExportSettingsPopover.vue';
@@ -77,9 +78,12 @@ const volumeIcon = computed(() => {
   if (effectiveVolume.value === 0) return 'volume-mute';
   return effectiveVolume.value < 0.5 ? 'volume-low' : 'volume';
 });
-const isFavorite = computed(
-  () => Boolean(song.value) && state.favorites.has(song.value!.key),
-);
+const isFavorite = computed(() => {
+  const current = song.value;
+  if (!current) return false;
+  if (current.online) return onlineFavoriteKeySet.value.has(current.key);
+  return state.favorites.has(current.key);
+});
 const loopPoint = computed(() => (song.value ? loopPointFor(song.value.key) : null));
 const loopLabel = computed(() => {
   const point = loopPoint.value;

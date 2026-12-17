@@ -268,6 +268,15 @@ impl AppState {
         )
     }
 
+    /// 在线音源脚本代理配置：默认代理与代理池（始终返回归一化后的值）。
+    pub fn music_source_proxy_config(&self) -> (String, Vec<String>) {
+        let prefs = self.prefs.read();
+        (
+            prefs.music_source_default_proxy.clone(),
+            prefs.music_source_proxies.clone(),
+        )
+    }
+
     pub fn save_prefs(&self, incoming: Prefs) -> Result<Prefs> {
         let rates = self.config.read().player.rates.clone();
         let mut current = self.prefs.write();

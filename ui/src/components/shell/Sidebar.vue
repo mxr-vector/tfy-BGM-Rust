@@ -9,12 +9,34 @@ import {
 } from '@/stores/actions';
 import { currentProgram } from '@/composables/useScheduler';
 import { setCategory, toggleFavoritesOnly } from '@/stores/library';
+import {
+  libraryMode,
+  onlineFavorites,
+  onlineFavoritesOnly,
+  setLibraryMode,
+  setOnlineFavoritesOnly,
+} from '@/stores/online-music';
 import { toggleDrawer } from '@/stores/player';
 import { favoriteCount, setView, sourceLabel, state } from '@/stores/state';
 import Icon from '@/components/Icon.vue';
 
 function isBusy(): boolean {
   return busyAction.value !== null;
+}
+
+function openAllMusic(): void {
+  if (libraryMode.value === 'online') setOnlineFavoritesOnly(false);
+  setCategory(ALL_CATEGORY);
+}
+
+function openFavorites(): void {
+  state.view = 'library';
+  if (libraryMode.value === 'online') {
+    setOnlineFavoritesOnly(!onlineFavoritesOnly.value);
+    return;
+  }
+  setLibraryMode('local');
+  toggleFavoritesOnly();
 }
 </script>
 
@@ -25,10 +47,16 @@ function isBusy(): boolean {
       <button
         type="button"
         class="nav-item"
-        :class="{ 'is-active': state.view === 'library' && !state.favoritesOnly && state.category === ALL_CATEGORY }"
+        :class="{
+          'is-active':
+            state.view === 'library' &&
+            (libraryMode === 'online'
+              ? !onlineFavoritesOnly
+              : !state.favoritesOnly && state.category === ALL_CATEGORY),
+        }"
         id="nav-all"
         title="音乐库"
-        @click="setCategory(ALL_CATEGORY)"
+        @click="openAllMusic"
       >
         <Icon name="music" class="nav-icon" />
         <span class="nav-label">音乐库</span>
@@ -37,14 +65,20 @@ function isBusy(): boolean {
       <button
         type="button"
         class="nav-item nav-item-fav"
-        :class="{ 'is-active': state.view === 'library' && state.favoritesOnly }"
+        :class="{
+          'is-active':
+            state.view === 'library' &&
+            (libraryMode === 'online' ? onlineFavoritesOnly : state.favoritesOnly),
+        }"
         id="nav-favorites"
         title="我的收藏"
-        @click="toggleFavoritesOnly"
+        @click="openFavorites"
       >
         <Icon name="heart" class="nav-icon nav-icon-heart" />
         <span class="nav-label">我的收藏</span>
-        <span class="nav-count is-pink" id="count-favorites">{{ favoriteCount }}</span>
+        <span class="nav-count is-pink" id="count-favorites">{{
+          libraryMode === 'online' ? onlineFavorites.length : favoriteCount
+        }}</span>
       </button>
       <button
         type="button"
