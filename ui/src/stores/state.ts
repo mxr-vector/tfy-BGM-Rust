@@ -84,13 +84,6 @@ export function songByKey(key: string | null): Song | null {
   return state.library.songs.find((song) => song.key === key) ?? null;
 }
 
-export const favoriteCount = computed(() =>
-  state.library.songs.reduce(
-    (count, song) => count + (state.favorites.has(song.key) ? 1 : 0),
-    0,
-  ),
-);
-
 export const visibleSongs = computed(() => {
   let list = state.library.songs;
 

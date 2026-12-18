@@ -11,13 +11,12 @@ import { currentProgram } from '@/composables/useScheduler';
 import { setCategory, toggleFavoritesOnly } from '@/stores/library';
 import {
   libraryMode,
-  onlineFavorites,
   onlineFavoritesOnly,
   setLibraryMode,
   setOnlineFavoritesOnly,
 } from '@/stores/online-music';
 import { toggleDrawer } from '@/stores/player';
-import { favoriteCount, setView, sourceLabel, state } from '@/stores/state';
+import { setView, sourceLabel, state } from '@/stores/state';
 import Icon from '@/components/Icon.vue';
 
 function isBusy(): boolean {
@@ -76,9 +75,6 @@ function openFavorites(): void {
       >
         <Icon name="heart" class="nav-icon nav-icon-heart" />
         <span class="nav-label">我的收藏</span>
-        <span class="nav-count is-pink" id="count-favorites">{{
-          libraryMode === 'online' ? onlineFavorites.length : favoriteCount
-        }}</span>
       </button>
       <button
         type="button"

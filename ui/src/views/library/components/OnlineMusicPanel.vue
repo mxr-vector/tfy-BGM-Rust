@@ -928,6 +928,56 @@ onMounted(() => {
   }
 }
 
+:global(.app-shell.has-wallpaper .online-hero) {
+  background: linear-gradient(
+    94deg,
+    rgba(var(--panel-rgb), calc(var(--panel-opacity, 0.72) * 0.28)) 0%,
+    rgba(var(--panel-rgb), calc(var(--panel-opacity, 0.72) * 0.16)) 50%,
+    rgba(var(--panel-rgb), calc(var(--panel-opacity, 0.72) * 0.08)) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+:global(.app-shell.has-wallpaper .online-hero::after) {
+  display: none;
+}
+
+:global(.app-shell.has-wallpaper .online-kicker) {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(var(--panel-rgb), 0.55);
+  color: var(--accent-bright);
+}
+
+:global(.app-shell.has-wallpaper .online-table) {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--panel-rgb), calc(var(--panel-opacity, 0.72) * 0.08)) 0%,
+    rgba(var(--panel-rgb), calc(var(--panel-opacity, 0.72) * 0.16)) 100%
+  );
+  backdrop-filter: var(--table-blur, none);
+  -webkit-backdrop-filter: var(--table-blur, none);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+:global(.app-shell.has-wallpaper .online-table-header) {
+  background: rgba(var(--panel-rgb), calc(var(--panel-opacity, 0.72) * 0.22));
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+  color: #8da49a;
+}
+
+:global(.app-shell.has-wallpaper .online-row:hover),
+:global(.app-shell.has-wallpaper .online-row:focus-visible) {
+  background: rgba(255, 255, 255, 0.065);
+}
+
+:global(.app-shell.has-wallpaper .online-row.is-current) {
+  background: linear-gradient(90deg, rgba(25, 217, 139, 0.18) 0%, rgba(25, 217, 139, 0.04) 100%);
+}
+
+:global(.app-shell.has-wallpaper .online-name) {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
 @container (max-width: 880px) {
   .online-hero {
     flex-direction: column;
