@@ -8,14 +8,14 @@
 > 两者共用同一套曲库核心逻辑（`core/`，来自主线的 `bgm-core`）。
 
 本地 BGM 曲库的 macOS 桌面客户端。曲库扫描、导入、改名、移动、软删除和偏好设置由 `core/` 提供；
-播放器用 rodio 0.23 解码本地 MP3、WAV、FLAC、OGG 和 M4A。本地曲库和语音推理可离线使用。公开歌单读取和模型下载需要联网。
+播放器用 rodio 0.23 解码本地 MP3、WAV、FLAC、OGG 和 M4A。本地曲库和语音推理可离线使用。公开歌单读取、在线音源、在线朗读和模型下载需要联网。
 
 ## 与主线的一致性
 
 - **功能跟随主线**：主线新增/调整的功能，本分支需要对齐实现，保持一致的用户可见行为。
 - **实现语言不同**：主线是 Rust + Tauri 2 + 原生 HTML/CSS；本分支是纯 Rust + GPUI，没有 WebView。
 - **核心逻辑共享**：曲库与配置逻辑来自主线的 `bgm-core`，以 `core/` 形式内置在本仓库，
-  当前同步到主线 `bgm-tauri2@87599da`。
+  当前同步到主线 `bgm-tauri2@8bca9ae`。
 - **已知差异**：
   - 桌面集成面向 macOS。Windows 媒体控件、空间音效和音频增强以及 Linux MPRIS2 目前由主线提供。
   - macOS 系统包 FFmpeg 默认未编译 chromaprint 编码器，F19 指纹索引与相似度聚组在 GPUI 端采用纯 Rust `rodio` + FFT/subband 引擎实现，按文件软删除与垃圾箱恢复沿用共享核心 `bgm-core`。跨版本检索在此之上叠加内置 CLAP 声纹与旋律对齐（共享核心的 `chroma` / `audio_embedding` 与随包的 ONNX Runtime）。
@@ -34,7 +34,8 @@
 - 「设置 → 播放」最多配置 8 路输出，每路音量和静音独立。设备断开时其他可用设备继续播放，同一设备重新连接后按已保存的路由从当前进度接入。
 - 节目单按本地时间自动接管，在有效时段内拦截手动点播。保存时将歌曲起止时间裁剪到节目范围内，保存或启用当前时段的节目会立即应用。休眠恢复或正在播放的曲目从曲库移除后，会对齐最新已到点的可用曲目。
 - 音乐导出支持四档两遍响度归一化并保存为 MP3。关闭归一化或缺少 FFmpeg 时逐字节复制源文件，建议名和批量输出使用小写扩展名。批量导出遇到同名文件时追加序号。
-- 设置包含常规、播放、语音识别和本机接口四页，支持跟随系统外观和登录时启动。可按原始族名或本地化名称搜索系统字体。菜单栏图标左键恢复窗口，右键可显示或退出。防休眠在播放且窗口可见时保持屏幕唤醒。
+- 音乐库支持「本地音源 / 在线音源」切换。在线音源聚合网易云音乐、QQ 音乐、酷我音乐和酷狗音乐搜索，显示各平台结果数、耗时与失败原因；LX 音源脚本经可配置的国内代理拉取、缓存并在独立 QuickJS 运行时中执行。结果可按平台与在线收藏筛选，支持试听、顺序播放、随机播放，临时曲目进入播放队列时按需解析下载并缓存，缓存失效会清理重取。在线收藏保存在配置目录的 `online-favorites.json`，不写入本地曲库与本地收藏。
+- 设置包含常规、壁纸、播放、导出、语音模型、在线音源和本机接口七页，支持跟随系统外观和登录时启动。可按原始族名或本地化名称搜索系统字体。菜单栏图标左键恢复窗口，右键可显示或退出。防休眠在播放且窗口可见时保持屏幕唤醒。「设置 → 在线音源」可编辑默认代理与代理池（1–16 条、去重、仅 HTTP(S) 且无查询参数 / 片段，非法回退默认），保存后重新加载音源生效。
 - 动态壁纸支持内置视频和自定义 MP4 静音循环，窗口失焦或隐藏时暂停。原生解码失败时可用 ffmpeg 回退。透明度、模糊与填充方式可调。 静态壁纸按比例缩放至 1920×1200 以内，切换后释放旧图。
 - 「设置 → 语音识别」支持下载 Qwen3-ASR 0.6B-int8、加载、释放和单声道 WAV 识别。识别子进程退出后会提示重新加载模型。推理使用 sherpa-onnx 2.0.2 的 C API 动态库。可在打包时随附，开发运行也可通过 `TFY_ASR_LIBRARY` 指定绝对路径。
 - 曲目菜单「分离人声与伴奏」支持选择 Spleeter 或 UVR 人声模型，可打开生成的两条 WAV。伴奏固定用 `UVR-MDX-NET-Inst_HQ_3.onnx`。分离需要 FFmpeg 和同一 sherpa-onnx 2.0.2 动态库。可将主线模型放入「设置 → 语音识别」所选目录下的 `separation/`，或打包时通过 `TFY_SEPARATION_MODELS_DIR` 指定主线模型目录。
@@ -51,7 +52,7 @@
 
 CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型管理」选中 CosyVoice3 后可分别安装模型（ModelScope 13 个权重与配置）和准备推理环境。环境准备会自动下载并校验内置的 [uv](https://docs.astral.sh/uv/)（支持 PyPI 镜像回退），复用可用 Python 3.11 或下载专用解释器（macOS 首次编译 `pyworld` 需已安装 Apple Command Line Tools）。默认模型包约 3.4 GB，环境和权重就绪后可离线合成。
 
-本轮业务与共享核心已完整对齐主线 `bgm-tauri2@87599da`，实机/实测验收状态见 [OpenSpec 路线图](openspec/roadmap.md)。
+本轮业务与共享核心已完整对齐主线 `bgm-tauri2@8bca9ae`，实机/实测验收状态见 [OpenSpec 路线图](openspec/roadmap.md)。
 
 功能图标使用编译期内嵌的 Lucide SVG。macOS 应用图标使用 Icon Composer 的分层资源，侧栏品牌区使用同一图案。
 默认窗口 1240×820，最小 1020×680。预览图：[1240×820](preview-1240x820.png) · [1020×680](preview-1020x680.png) · [歌曲页](preview-now-playing.png)。
@@ -64,6 +65,8 @@ CosyVoice3 使用独立的 CPU ONNX 推理进程。在「文生语音 → 模型
 | 设计规范 | `docs/ui-design.md`、`src/design.rs` | 页面结构、状态、色彩与封套组件 |
 | 键盘动作 | `src/actions.rs` | `gpui::actions!` 声明，按上下文区分曲库/输入框/对话框 |
 | 界面视图 | `src/view.rs` | `Workspace` 的 `Render` 实现：面板、菜单、节目单页、壁纸层与播放器 |
+| 在线音源界面 | `src/view/online_music.rs` | 本地/在线切换、聚合搜索、平台与在线收藏筛选、试听队列和代理设置 |
+| 在线音源后端 | `src/music_source/`、`src/music_source_adaptor/` | 四平台搜索插件、LX 脚本 QuickJS 兼容层、代理轮换、在线收藏与音频缓存 |
 | 曲库状态 | `src/library.rs` | `Library`、筛选、曲库根目录解析、节目单/循环点持久化与导出设置 |
 | 文本输入 | `src/text_input.rs` | 自绘 `TextField`，支持 IME、选区与剪贴板 |
 | 音频播放 | `src/audio.rs` | 后台整曲解码、双声部淡入淡出、采样级循环和原生音频输出 |
@@ -102,9 +105,9 @@ scripts/package-macos.sh
 3. 开发模式优先读取本仓库的 `bgm/`，然后读取相邻主线仓库的 `../tfy-bgm/bgm`
 4. 用户数据目录 `~/Library/Application Support/tfy-bgm-gpui/bgm/`，不存在时自动创建
 
-配置写在 `~/Library/Application Support/tfy-bgm-gpui/`（`prefs.json`、`categories.json`、`config.json`、`schedule.json`、`loops.json`），与 Tauri 版的 `com.yuanjie.tfybgm` 分开。GPUI 外观单独保存在 `appearance.json`，旧版外观会在首次读取时迁移。
+配置写在 `~/Library/Application Support/tfy-bgm-gpui/`（`prefs.json`、`categories.json`、`config.json`、`schedule.json`、`loops.json`、`online-favorites.json`），与 Tauri 版的 `com.yuanjie.tfybgm` 分开。GPUI 外观单独保存在 `appearance.json`，旧版外观会在首次读取时迁移。在线音源脚本与音频缓存位于 `~/Library/Caches/tfy-bgm-gpui/`（`music-source/`、`online-music/`）。
 
-开发和验收时可用 `TFY_BGM_CONFIG_DIR` 指向隔离配置目录，并用 `TFY_BGM_DIR` 指向测试曲库。
+开发和验收时可用 `TFY_BGM_CONFIG_DIR` 指向隔离配置目录（缓存同时落到其中的 `cache/`），并用 `TFY_BGM_DIR` 指向测试曲库。
 
 ## 本机接口
 
@@ -118,7 +121,7 @@ scripts/package-macos.sh
 
 ## 需求计划
 
-新需求走 OpenSpec。新版主线文档以 `bgm-tauri2@e59ee18` 为基线。18 项业务对齐内容及验收顺序见 [OpenSpec 路线图](openspec/roadmap.md)。
+新需求走 OpenSpec。当前迁移文档基线为 `bgm-tauri2@8bca9ae`。F01–F22 业务对齐内容及验收顺序见 [OpenSpec 路线图](openspec/roadmap.md)。
 
 ## 快捷键
 
@@ -128,7 +131,7 @@ scripts/package-macos.sh
 | ← / → | 后退 / 前进 |
 | ↑ / ↓ | 音量 |
 | M | 静音 |
-| ⌘F 或 / | 搜索曲库 |
+| ⌘F 或 / | 聚焦搜索（本地筛选或在线关键词，在线模式回车搜索） |
 | ⌘O | 导入音乐 |
 | ⌘R | 重新扫描曲库 |
 | ⌥⌘U | 显示或收起播放队列 |

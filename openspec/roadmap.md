@@ -53,7 +53,17 @@ F02 与 F17 的集成测试共用曲目稳定键，验证手动恢复及派生�
 - [多音乐文件夹与界面交互升级归档](changes/archive/2026-11-28-upgrade-library-folders-and-ux/tasks.md)
 
 
-## 上游最新同步（`origin/bgm-tauri2@87599da`）
+## 上游最新同步（`origin/bgm-tauri2@8bca9ae`）
+
+已完成基于主线 `bgm-tauri2@8bca9ae`（`1.0.0-tauri`，区间 `87599da..8bca9ae`）的业务与共享核心同步：`core/src/prefs.rs` 同步主线字段与归一化逻辑（仅一处 rustfmt 换行差异；保留既有测试守卫，共享偏好字段数 38 → 40：新增 `musicSourceDefaultProxy`、`musicSourceProxies` 及归一化规则）。新增 F22 在线音源；`2515562` 的壁纸模式样式覆盖属于 Tauri 前端样式，不移植；侧栏收藏计数移除与本地分类横幅「顺序播放 / 随机播放」行为已对齐。
+
+| 功能 | OpenSpec | 当前进度 |
+| --- | --- | --- |
+| F22 在线音源 | [变更任务](changes/2026-12-18-align-online-music/tasks.md) | 已移植四平台搜索插件与 LX 脚本 QuickJS 兼容层、代理轮换与脚本缓存、在线收藏、按需解析下载与缓存失效、GPUI 在线音乐页与「设置 → 在线音源」代理配置。联网实测四平台搜索、真实脚本取链、音频下载与在线收藏请求链接持久化；已用隔离配置原生窗口（1240×820）完成在线页切换/搜索/筛选/试听/队列/收藏/设置保存与重启恢复验收，并验证音源重载前后线程数不增长；1020×680 最小窗口与长时稳定性待补。 |
+
+主线 `5085740` 的 CSP 与 asset 协议放行属于 Tauri/WebView 安全配置，GPUI 无 WebView，不引入；远程封面图片加载未移植，在线列表使用平台色封套占位。
+
+## 上一轮同步（`origin/bgm-tauri2@87599da`）
 
 已完成基于主线 `bgm-tauri2@87599da`（区间 `0f2cc01..87599da` 共 23 个提交）的业务与共享核心同步：`core/` 已整目录同步该提交（非测试代码逐字节一致，`#[cfg(test)]` 下保留 3 处 macOS 守卫：chromaprint 缺失、APFS 大小写不敏感、缺少 `bgm/` 测试音频），新增 `audio_embedding` / `chroma` / `dsp` 模块与 prefs 字段 `subtitle_separation_enabled`（共享偏好字段数 37 → 38）。Kokoro 语音引擎按主线彻底移除。
 

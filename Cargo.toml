@@ -26,9 +26,13 @@ http = "1"
 httparse = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libloading = "0.8"
+# 在线音源脚本在内嵌 QuickJS 中隔离执行，MD5 供 LX 工具函数使用。
+md-5 = "0.10"
 notify = "8"
 # 以声搜声的跨版本识别：CLAP HTSAT 音频嵌入。运行库随包分发，运行时动态加载。
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+rquickjs = "0.15"
 rodio = "0.23"
 # WebSocket 建连前显式安装进程级 CryptoProvider；依赖树里只有 ring 一个后端。
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -39,10 +43,11 @@ sha2 = "0.10"
 symphonia-bundle-mp3 = "0.5"
 symphonia-core = "0.5"
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 unicode-segmentation = "1"
 url = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

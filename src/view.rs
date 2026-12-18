@@ -3,6 +3,7 @@
 mod audio_tools;
 mod controls;
 mod folders;
+mod online_music;
 mod playlist_tools;
 mod speech_tools;
 
@@ -117,6 +118,7 @@ enum SettingsPage {
     Playback,
     Export,
     Models,
+    Music,
     Integrations,
 }
 
@@ -330,6 +332,7 @@ pub struct Workspace {
     audio_tools: audio_tools::AudioTools,
     playlist_tools: playlist_tools::PlaylistTools,
     speech_tools: speech_tools::SpeechTools,
+    online_music: online_music::OnlineMusic,
     api: Option<api::Server>,
     api_config: api::Config,
     api_boot_enabled: bool,
@@ -364,6 +367,8 @@ pub struct Workspace {
     subtitle_feedback: Option<(String, String)>,
     api_token_field: Entity<TextField>,
     api_cors_field: Entity<TextField>,
+    online_proxy_field: Entity<TextField>,
+    online_proxies_field: Entity<TextField>,
     api_reference_open: bool,
     fonts: Vec<SystemFont>,
     font_picker_open: bool,
@@ -410,6 +415,7 @@ pub struct Workspace {
     segment_fields: [Entity<TextField>; 3],
     _observe_segment_fields: [Subscription; 3],
     song_scroll: gpui::UniformListScrollHandle,
+    online_scroll: gpui::UniformListScrollHandle,
     queue_scroll: gpui::UniformListScrollHandle,
     schedule_scroll: gpui::ScrollHandle,
     shelf_scroll: gpui::ScrollHandle,
@@ -514,6 +520,11 @@ impl Workspace {
         let api_token_field = cx.new(|cx| TextField::new(cx, "输入新令牌"));
         let api_cors_field =
             cx.new(|cx| TextField::new(cx, "https://example.com，多个来源用逗号分隔"));
+        let online_proxy_field = cx.new(|cx| TextField::new(cx, "https://gh.llkk.cc/"));
+        let online_proxies_field = cx.new(|cx| {
+            TextField::multiline(cx, "每行一个代理前缀，例如：\nhttps://gh.llkk.cc/")
+                .with_element_id("online-proxy-pool")
+        });
         let asr_url_field = cx.new(|cx| TextField::new(cx, "输入 HTTP(S) 下载地址"));
         let dialog_field = cx.new(|cx| TextField::new(cx, "输入名称"));
         let segment_fields = ["开始时间（秒）", "结束时间（秒）", "字幕文本"]
@@ -536,7 +547,15 @@ impl Workspace {
         let picker_search = cx.new(|cx| TextField::new(cx, "搜索曲名或艺人"));
         let observe = cx.observe(&search, |this, search, cx| {
             let query = search.read(cx).text().to_owned();
-            if this.query != query {
+            if this.online_music.mode == online_music::LibraryMode::Online {
+                if this.online_music.query != query {
+                    this.online_music.query = query;
+                    if this.online_music.query.trim().is_empty() {
+                        this.online_music.reset_results();
+                    }
+                    cx.notify();
+                }
+            } else if this.query != query {
                 this.query = query;
                 cx.notify();
             }
@@ -579,6 +598,7 @@ impl Workspace {
                             this.refresh_asr_session(cx);
                         }
                         this.poll_playback();
+                        let online_changed = this.poll_online_music(cx);
                         this.poll_watch(cx);
                         this.poll_audio_tools(cx);
                         this.poll_speech_tools(second_elapsed, cx);
@@ -619,6 +639,7 @@ impl Workspace {
                             || subtitles_changed
                             || model_download_changed
                             || sherpa_download_changed
+                            || online_changed
                         {
                             this.last_poll_redraw = Instant::now();
                             cx.notify();
@@ -644,6 +665,7 @@ impl Workspace {
             ),
             playlist_tools: playlist_tools::PlaylistTools::new(cx),
             speech_tools: speech_tools::SpeechTools::new(&library, cx),
+            online_music: online_music::OnlineMusic::new(),
             library,
             audio,
             api,
@@ -680,6 +702,8 @@ impl Workspace {
             subtitle_feedback: None,
             api_token_field,
             api_cors_field,
+            online_proxy_field,
+            online_proxies_field,
             api_reference_open: false,
             fonts: Vec::new(),
             font_picker_open: false,
@@ -726,6 +750,7 @@ impl Workspace {
             segment_fields,
             _observe_segment_fields: observe_segment_fields,
             song_scroll: Default::default(),
+            online_scroll: Default::default(),
             queue_scroll: Default::default(),
             schedule_scroll: Default::default(),
             shelf_scroll: Default::default(),
@@ -814,6 +839,9 @@ impl Workspace {
 
     fn poll_playback(&mut self) {
         self.audio.release_finished_fade();
+        if self.online_music.pending_key.is_some() {
+            return;
+        }
         if let Some(load) = self.loading {
             if let Some(result) = self.audio.decoded_track() {
                 self.loading = None;
@@ -833,7 +861,7 @@ impl Workspace {
                         self.record_play_on_resume = load.intent.record_on_resume();
                         self.record_track_start();
                     }
-                    Err(DecodeError::Track(error)) => self.fail_current(&error),
+                    Err(DecodeError::Track(error)) => self.online_handle_decode_error(&error),
                     Err(DecodeError::Unavailable(error)) => self.stop_with_playback_error(error),
                 }
             } else if load.started.elapsed().as_millis()
@@ -914,6 +942,13 @@ impl Workspace {
         self.speech_tools.stop_preview();
         if self.microphone_active() {
             self.notice = "麦克风录音期间已暂停播放".into();
+            return;
+        }
+        if self
+            .online_music
+            .pending_is_current(self.current_key().as_deref())
+        {
+            self.playing = self.online_music.toggle_pending_autoplay();
             return;
         }
         if self.playing {
@@ -1187,7 +1222,12 @@ impl Workspace {
             return;
         }
         if self.search.focus_handle(cx).is_focused(window) {
-            if self.query.is_empty() {
+            let search_empty = if self.online_music.mode == online_music::LibraryMode::Online {
+                self.online_music.query.trim().is_empty()
+            } else {
+                self.query.is_empty()
+            };
+            if search_empty {
                 window.focus(&self.focus, cx);
             } else {
                 self.clear_search(cx);
@@ -1210,6 +1250,9 @@ impl Workspace {
             if self.search.focus_handle(cx).is_focused(window)
                 && !self.search.read(cx).has_marked_text()
             {
+                if self.online_music.mode == online_music::LibraryMode::Online {
+                    self.submit_online_search(cx);
+                }
                 window.focus(&self.focus, cx);
                 cx.notify();
             }
@@ -1348,7 +1391,12 @@ impl Workspace {
 
     fn clear_search(&mut self, cx: &mut Context<Self>) {
         self.search.update(cx, |field, cx| field.set_text("", cx));
-        self.query.clear();
+        if self.online_music.mode == online_music::LibraryMode::Online {
+            self.online_music.query.clear();
+            self.online_music.reset_results();
+        } else {
+            self.query.clear();
+        }
         cx.notify();
     }
 
@@ -1362,6 +1410,7 @@ impl Workspace {
             self.queue.push(key.clone());
         }
         self.queue_index = self.queue.iter().position(|item| item == &key).unwrap_or(0);
+        self.retain_online_keys();
         self.failed_tracks.clear();
         self.start_key(&key);
     }
@@ -1369,6 +1418,7 @@ impl Workspace {
     fn play_keys(&mut self, keys: Vec<String>, key: &str) {
         self.queue = keys;
         self.queue_index = self.queue.iter().position(|item| item == key).unwrap_or(0);
+        self.retain_online_keys();
         self.failed_tracks.clear();
         self.start_key(key);
     }
@@ -1397,12 +1447,36 @@ impl Workspace {
             0.0
         };
         let crossfade = intent.fade_in(configured_fade, retained_fade);
+        let epoch = self.online_begin_selection(key);
         self.playing = autoplay;
         self.record_play_on_resume = false;
-        let Some(path) = self.library.song(key).map(|song| PathBuf::from(&song.path)) else {
+        let Some(song) = self.song_by_key(key) else {
             self.fail_current("曲目已不在曲库中");
             return;
         };
+        let mut song_path = song.path;
+        if online_music::is_online_key(key)
+            && !song_path.trim().is_empty()
+            && !Path::new(&song_path).is_file()
+        {
+            self.online_music.clear_song_path(key);
+            song_path.clear();
+        }
+        if online_music::is_online_key(key) && song_path.trim().is_empty() {
+            self.online_music.pending_key = Some(key.to_owned());
+            self.online_music.pending_autoplay = autoplay;
+            self.audio.stop();
+            self.loading = None;
+            self.duration = Duration::ZERO;
+            self.position = intent.position().unwrap_or_default();
+            self.playing = autoplay;
+            if let Err(error) = self.start_queued_online_resolution(key, epoch, intent) {
+                self.online_music.pending_key = None;
+                self.fail_current(&format!("无法获取在线音频（{error}）"));
+            }
+            return;
+        }
+        let path = PathBuf::from(song_path);
         self.audio.set_speed(self.library.prefs.playback_rate);
         self.audio.set_volume(self.output_volume());
         match self.audio.request_track(path, retained_fade) {
@@ -1458,7 +1532,7 @@ impl Workspace {
             self.smart_next_index(untried)
         } else {
             playback_queue::next_available_index(&self.queue, self.queue_index, |key| {
-                untried(key) && self.library.song(key).is_some()
+                untried(key) && self.song_by_key(key).is_some()
             })
         }
     }
@@ -1496,6 +1570,12 @@ impl Workspace {
         if self.microphone_active() {
             return;
         }
+        if self
+            .online_music
+            .pending_is_current(self.current_key().as_deref())
+        {
+            return;
+        }
         if self.loading.is_some() {
             self.audio.play();
             self.playing = true;
@@ -1531,6 +1611,7 @@ impl Workspace {
     }
 
     fn stop_playback(&mut self) {
+        self.online_cancel_selection();
         self.audio.stop();
         self.playing = false;
         self.position = Duration::ZERO;
@@ -1576,10 +1657,10 @@ impl Workspace {
         self.queue.get(self.queue_index).cloned()
     }
 
-    fn current_song(&self) -> Option<&Song> {
+    fn current_song(&self) -> Option<Song> {
         self.current_key()
             .as_deref()
-            .and_then(|key| self.library.song(key))
+            .and_then(|key| self.song_by_key(key))
     }
 
     fn current_title(&self) -> String {
@@ -1609,6 +1690,7 @@ impl Workspace {
                 "durationMs": song.duration_ms,
                 "fileName": song.file_name,
                 "path": song.path,
+                "online": self.current_key().as_deref().is_some_and(online_music::is_online_key),
             })),
             "queue": {
                 "length": self.queue.len(),
@@ -2265,12 +2347,16 @@ impl Workspace {
     // ---------- 智能随机 ----------
 
     fn smart_next_index(&self, eligible: impl Fn(&str) -> bool) -> Option<usize> {
-        let songs: HashMap<_, _> = self
-            .library
-            .snapshot
-            .songs
+        let songs: HashMap<&str, &Song> = self
+            .queue
             .iter()
-            .map(|song| (song.key.as_str(), song))
+            .filter_map(|key| {
+                let song = self
+                    .online_music
+                    .song(key)
+                    .or_else(|| self.library.song(key))?;
+                Some((key.as_str(), song))
+            })
             .collect();
         let current = self
             .queue
@@ -2292,9 +2378,10 @@ impl Workspace {
     }
 
     fn smart_pick_start(&self) -> Option<String> {
+        let current = self.current_song();
         let index = playback_queue::pick(
             self.visible.iter().map(Some),
-            self.current_song(),
+            current.as_ref(),
             &self.library.prefs.favorites,
             &self.play_history,
         )?;
@@ -2947,9 +3034,8 @@ impl Workspace {
     }
 
     fn song_title(&self, key: &str) -> String {
-        self.library
-            .song(key)
-            .map(|song| song.title.clone())
+        self.song_by_key(key)
+            .map(|song| song.title)
             .unwrap_or_else(|| "曲目已移除".into())
     }
 
@@ -3270,7 +3356,7 @@ impl Workspace {
         let removed: Vec<_> = self
             .queue
             .iter()
-            .filter(|key| self.library.song(key).is_none())
+            .filter(|key| !online_music::is_online_key(key) && self.library.song(key).is_none())
             .cloned()
             .collect();
         if update_queue_keys(&mut self.queue, &mut self.queue_index, &[], &removed)
@@ -3281,6 +3367,7 @@ impl Workspace {
                 self.notice = "当前曲目已不在曲库中，播放已停止".into();
             }
         } else {
+            self.retain_online_keys();
             self.refresh_source_path();
         }
     }
@@ -3289,6 +3376,9 @@ impl Workspace {
         let Some(song) = self.current_song() else {
             return;
         };
+        if online_music::is_online_key(&song.key) {
+            return;
+        }
         if self
             .audio
             .source_path()
@@ -4020,6 +4110,8 @@ impl Workspace {
             &self.asr_url_field,
             &self.api_token_field,
             &self.api_cors_field,
+            &self.online_proxy_field,
+            &self.online_proxies_field,
             &self.font_filter,
             &self.dialog_field,
             &self.category_detail_field,
@@ -4123,6 +4215,9 @@ impl Workspace {
             self.speech_tools.cancel_script_composition(cx);
         }
         self.view = page;
+        if page == AppView::Library && self.online_music.mode == online_music::LibraryMode::Online {
+            self.ensure_online_sources(cx);
+        }
         if page == AppView::Subtitles {
             self.refresh_sherpa_status();
             if self.asr_catalog.is_none() {
@@ -4142,19 +4237,24 @@ impl Workspace {
         let topbar = self.topbar(window, cx);
         let main = match self.view {
             AppView::Library => {
-                let revision = self.library.visible_revision();
-                if !self
-                    .visible_stamp
-                    .as_ref()
-                    .is_some_and(|(cached, filter, query)| {
-                        *cached == revision && filter == &self.filter && query == &self.query
-                    })
-                {
-                    self.visible = self.library.visible(&self.filter, &self.query);
-                    self.visible_stamp = Some((revision, self.filter.clone(), self.query.clone()));
+                if self.online_music.mode == online_music::LibraryMode::Online {
+                    self.online_music_page(cx)
+                } else {
+                    let revision = self.library.visible_revision();
+                    if !self
+                        .visible_stamp
+                        .as_ref()
+                        .is_some_and(|(cached, filter, query)| {
+                            *cached == revision && filter == &self.filter && query == &self.query
+                        })
+                    {
+                        self.visible = self.library.visible(&self.filter, &self.query);
+                        self.visible_stamp =
+                            Some((revision, self.filter.clone(), self.query.clone()));
+                    }
+                    self.main_column(viewport.height < px(750.), f32::from(viewport.width), cx)
+                        .into_any_element()
                 }
-                self.main_column(viewport.height < px(750.), f32::from(viewport.width), cx)
-                    .into_any_element()
             }
             AppView::Schedule => self.schedule_page(window, cx).into_any_element(),
             AppView::Subtitles => self.subtitle_page(cx),
@@ -4181,16 +4281,20 @@ impl Workspace {
     // ---------- 渲染：侧栏 ----------
 
     fn sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let favorite_count = self
-            .library
-            .prefs
-            .favorites
-            .iter()
-            .filter(|key| self.library.song(key).is_some())
-            .count();
+        let online = self.online_music.mode == online_music::LibraryMode::Online;
         let schedule_count = self.library.schedule.entries.len();
-        let all_active = self.filter != LibraryFilter::Favorites && self.view == AppView::Library;
-        let fav_active = self.filter == LibraryFilter::Favorites && self.view == AppView::Library;
+        let all_active = self.view == AppView::Library
+            && if online {
+                !self.online_music.favorites_only
+            } else {
+                self.filter != LibraryFilter::Favorites
+            };
+        let fav_active = self.view == AppView::Library
+            && if online {
+                self.online_music.favorites_only
+            } else {
+                self.filter == LibraryFilter::Favorites
+            };
         let schedule_active = self.view == AppView::Schedule;
         let folders = self.library.folders();
         let folder_count = folders.len();
@@ -4278,6 +4382,9 @@ impl Workspace {
                         false,
                         cx,
                         |this, cx| {
+                            if this.online_music.mode == online_music::LibraryMode::Online {
+                                this.online_music.favorites_only = false;
+                            }
                             this.navigate(AppView::Library, Some(LibraryFilter::All), cx);
                         },
                     ))
@@ -4285,12 +4392,18 @@ impl Workspace {
                         "nav-fav",
                         "heart",
                         "我的收藏",
-                        favorite_count,
+                        0,
                         fav_active,
                         true,
                         cx,
                         |this, cx| {
-                            this.navigate(AppView::Library, Some(LibraryFilter::Favorites), cx);
+                            if this.online_music.mode == online_music::LibraryMode::Online {
+                                this.online_music.favorites_only =
+                                    !this.online_music.favorites_only;
+                                this.navigate(AppView::Library, None, cx);
+                            } else {
+                                this.navigate(AppView::Library, Some(LibraryFilter::Favorites), cx);
+                            }
                         },
                     ))
                     .child(self.nav_button(
@@ -4545,6 +4658,11 @@ impl Workspace {
         let panel = self.panel_alpha();
         let search = self.search.clone();
         let library_page = self.view == AppView::Library;
+        let search_empty = if self.online_music.mode == online_music::LibraryMode::Online {
+            self.online_music.query.is_empty()
+        } else {
+            self.query.is_empty()
+        };
         div()
             .h(px(66.))
             .flex_none()
@@ -4584,7 +4702,7 @@ impl Workspace {
                             },
                         ))
                         .child(div().flex_1().min_w(px(0.)).child(self.search.clone()))
-                        .when(!self.query.is_empty(), |this| {
+                        .when(!search_empty, |this| {
                             this.child(self.icon_button(
                                 "search-clear",
                                 "x",
@@ -4596,7 +4714,7 @@ impl Workspace {
                                 },
                             ))
                         })
-                        .when(self.query.is_empty(), |this| {
+                        .when(search_empty, |this| {
                             this.child(
                                 div()
                                     .px_1p5()
@@ -4737,12 +4855,19 @@ impl Workspace {
                                 .child(self.hero_button(
                                     "hero-play",
                                     "play-fill",
-                                    "播放全部",
+                                    "顺序播放",
                                     true,
                                     cx,
                                     |this, _, cx| {
-                                        if let Some(song) = this.visible.first() {
-                                            this.play_key(song.key.clone());
+                                        if !this.guard_library_playback() {
+                                            if let Err(error) =
+                                                this.library.set_mode(PlayMode::Sequence)
+                                            {
+                                                this.notice = error;
+                                            }
+                                            if let Some(song) = this.visible.first() {
+                                                this.play_key(song.key.clone());
+                                            }
                                         }
                                         cx.notify();
                                     },
@@ -4750,13 +4875,18 @@ impl Workspace {
                                 .child(self.hero_button(
                                     "hero-shuffle",
                                     "shuffle",
-                                    "随机试听",
+                                    "随机播放",
                                     false,
                                     cx,
                                     |this, _, cx| {
                                         if !this.visible.is_empty()
                                             && !this.guard_library_playback()
                                         {
+                                            if let Err(error) =
+                                                this.library.set_mode(PlayMode::Shuffle)
+                                            {
+                                                this.notice = error;
+                                            }
                                             if let Some(key) = this.smart_pick_start() {
                                                 this.play_key(key);
                                             }
@@ -4865,6 +4995,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_3()
+                        .child(self.library_source_tabs(cx))
                         .child(
                             div()
                                 .text_size(px(15.))
@@ -4950,6 +5081,16 @@ impl Workspace {
                                 .child("目录暂时无法读取，正在显示最近的扫描结果"),
                         )
                         .child(self.library_recovery_actions(cx)),
+                )
+            })
+            .when(recovery_only, |page| {
+                page.child(
+                    div()
+                        .px_6()
+                        .pb_3()
+                        .flex()
+                        .items_center()
+                        .child(self.library_source_tabs(cx)),
                 )
             })
             .child(
@@ -8270,14 +8411,14 @@ impl Workspace {
         let has_track = self.current_song().is_some();
         let track_page_open = self.now_playing_open;
         let current = self.current_song();
-        let category = current.and_then(|song| {
+        let category = current.as_ref().and_then(|song| {
             self.library
                 .snapshot
                 .categories
                 .iter()
                 .find(|category| category.id == song.category)
         });
-        let cover = match current {
+        let cover = match current.as_ref() {
             Some(song) => sleeve(
                 &song.category,
                 category.map_or("music", |c| category_icon(&c.icon)),
@@ -8287,10 +8428,11 @@ impl Workspace {
             ),
             None => icon("disc", 24., theme_color(FAINT)).into_any_element(),
         };
-        let subtitle = if self.loading.is_some() {
+        let subtitle = if self.loading.is_some() || self.online_music.pending_key.is_some() {
             "正在加载音频…".into()
         } else {
             current
+                .as_ref()
                 .and_then(|song| song.artist.clone())
                 .or_else(|| category.map(|c| c.name_zh.clone()))
                 .unwrap_or_else(|| "从曲库选择一首开始".into())
@@ -8311,10 +8453,14 @@ impl Workspace {
         let seek_view = cx.entity().downgrade();
         let volume_view = cx.entity().downgrade();
         let title_view = cx.entity().downgrade();
-        let favorite = self
-            .current_key()
-            .as_deref()
-            .is_some_and(|key| self.library.prefs.favorites.iter().any(|item| item == key));
+        let current_key = self.current_key();
+        let favorite = current_key.as_deref().is_some_and(|key| {
+            if online_music::is_online_key(key) {
+                self.online_is_favorite_key(key)
+            } else {
+                self.library.prefs.favorites.iter().any(|item| item == key)
+            }
+        });
         let muted = self.library.prefs.muted;
         let panel = self.panel_alpha();
 
@@ -8732,6 +8878,10 @@ impl Workspace {
                             cx,
                             move |this, _, cx| {
                                 if let Some(key) = this.current_key() {
+                                    if online_music::is_online_key(&key) {
+                                        this.toggle_online_favorite_by_key(&key, cx);
+                                        return;
+                                    }
                                     match this.library.toggle_favorite(&key) {
                                         Ok(true) => this.show_toast("已添加到我的收藏", false, cx),
                                         Ok(false) => this.show_toast("已取消收藏", false, cx),
@@ -9068,6 +9218,8 @@ impl Workspace {
             self.scan_asr_models(cx, false);
         } else if page == SettingsPage::Playback {
             self.refresh_audio_outputs();
+        } else if page == SettingsPage::Music {
+            self.sync_online_proxy_form(cx);
         }
         self.api_token_field
             .update(cx, |field, cx| field.set_text("", cx));
@@ -9103,6 +9255,7 @@ impl Workspace {
             SettingsPage::Playback => self.playback_settings(cx),
             SettingsPage::Export => self.export_settings(cx),
             SettingsPage::Models => self.model_settings(cx),
+            SettingsPage::Music => self.online_settings(cx),
             SettingsPage::Integrations => self.integration_settings(cx),
         };
         let pages = [
@@ -9111,6 +9264,7 @@ impl Workspace {
             (SettingsPage::Playback, "playback", "play-fill", "播放"),
             (SettingsPage::Export, "export", "sliders", "导出"),
             (SettingsPage::Models, "models", "audio-lines", "语音模型"),
+            (SettingsPage::Music, "music", "headphones", "在线音源"),
             (
                 SettingsPage::Integrations,
                 "integrations",
@@ -9124,6 +9278,7 @@ impl Workspace {
             SettingsPage::Playback => ("播放与输出", "自动播放、桌面歌词、淡入淡出和音频输出设备"),
             SettingsPage::Export => ("导出与响度", "配置单首和批量导出时的响度归一化与预设目标"),
             SettingsPage::Models => ("语音模型", "管理字幕生成、文生语音与人声分离所需的本地组件"),
+            SettingsPage::Music => ("在线音源", "国内代理池与 LX 音源脚本加载"),
             SettingsPage::Integrations => ("本机接口", "HTTP 接口开关、访问令牌与跨域白名单"),
         };
         let nav_items = pages
@@ -9174,6 +9329,8 @@ impl Workspace {
                     } else if target == SettingsPage::Models {
                         this.refresh_sherpa_status();
                         this.scan_asr_models(cx, false);
+                    } else if target == SettingsPage::Music {
+                        this.sync_online_proxy_form(cx);
                     }
                     window.focus(&this.settings_focus, cx);
                     this.settings_page = Some(target);
@@ -12412,7 +12569,7 @@ impl Workspace {
         }
         let message = row
             .as_ref()
-            .and_then(|(_, key)| self.library.song(key))
+            .and_then(|(_, key)| self.song_by_key(key))
             .map_or_else(
                 || "清空播放队列？".to_owned(),
                 |song| format!("将《{}》移出播放队列？", song.title),
@@ -12449,6 +12606,7 @@ impl Workspace {
             self.stop_playback();
             self.queue.clear();
             self.queue_index = 0;
+            self.retain_online_keys();
             return;
         };
         let Some(was_current) = detach_queue_item(&mut self.queue, &mut self.queue_index, index)
@@ -12457,9 +12615,13 @@ impl Workspace {
         };
         if self.queue.is_empty() {
             self.stop_playback();
-        } else if was_current && let Some(next) = self.current_key() {
-            self.failed_tracks.clear();
-            self.load_key(&next, self.playing);
+            self.retain_online_keys();
+        } else {
+            if was_current && let Some(next) = self.current_key() {
+                self.failed_tracks.clear();
+                self.load_key(&next, self.playing);
+            }
+            self.retain_online_keys();
         }
     }
 
@@ -12475,7 +12637,7 @@ impl Workspace {
                 range
                     .filter_map(|index| {
                         let key = this.queue.get(index)?.clone();
-                        let song = this.library.song(&key)?;
+                        let song = this.song_by_key(&key)?;
                         let title = song.title.clone();
                         let current = this.queue_index == index;
                         let remove_key = key.clone();

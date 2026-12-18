@@ -13,6 +13,8 @@ mod icons;
 mod library;
 mod lyrics;
 mod microphone;
+mod music_source;
+mod music_source_adaptor;
 mod playback_queue;
 mod playlist_migration;
 mod scheduler;

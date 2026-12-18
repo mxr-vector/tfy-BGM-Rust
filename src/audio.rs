@@ -29,6 +29,11 @@ const DECODE_CANCELLED: &str = "音频加载已取消";
 const DECODE_WORKER_STOPPED: &str = "音频解码线程已停止";
 const TRACK_TOO_LONG: &str = "时长超过 30 分钟，整曲解码内存占用过高";
 
+/// 解码资源上限错误与文件损坏无关，调用方应保留已下载的缓存文件。
+pub fn is_resource_limit_decode_error(error: &str) -> bool {
+    error.contains("时长超过 30 分钟") || error.contains("内存上限") || error.contains("内存不足")
+}
+
 pub struct PcmTrack {
     pub samples: Vec<f32>,
     pub channels: rodio::ChannelCount,

@@ -180,4 +180,55 @@ mod tests {
         assert!(routes[0].enabled);
         assert_eq!(routes[1].label, "输出设备");
     }
+
+    #[test]
+    fn music_source_proxies_normalize_dedupe_and_fall_back_to_defaults() {
+        let prefs = Prefs {
+            music_source_default_proxy: "https://gh.llkk.cc".into(),
+            music_source_proxies: vec![
+                "https://a.example/?x=1".into(),
+                " https://b.example ".into(),
+                "https://b.example/".into(),
+                "file:///etc/passwd".into(),
+            ],
+            ..Default::default()
+        };
+        let normalized = normalize_prefs(prefs, &PLAYBACK_RATES);
+        assert_eq!(normalized.music_source_default_proxy, "https://gh.llkk.cc/");
+        assert_eq!(normalized.music_source_proxies, ["https://b.example/"]);
+
+        let fallback = normalize_prefs(
+            Prefs {
+                music_source_default_proxy: "not-a-url".into(),
+                music_source_proxies: vec!["bad".into(), "https://c.example/#f".into()],
+                ..Default::default()
+            },
+            &PLAYBACK_RATES,
+        );
+        assert_eq!(
+            fallback.music_source_proxies,
+            bgm_core::prefs::default_music_source_proxies()
+        );
+        assert_eq!(
+            fallback.music_source_default_proxy,
+            fallback.music_source_proxies[0]
+        );
+
+        let many: Vec<String> = (0..20)
+            .map(|index| format!("https://proxy-{index}.example/"))
+            .collect();
+        let limited = normalize_prefs(
+            Prefs {
+                music_source_proxies: many.clone(),
+                ..Default::default()
+            },
+            &PLAYBACK_RATES,
+        );
+        assert_eq!(limited.music_source_proxies.len(), 16);
+        assert_eq!(limited.music_source_proxies[15], many[15]);
+        assert_eq!(
+            limited.music_source_default_proxy,
+            bgm_core::prefs::DEFAULT_MUSIC_SOURCE_PROXY
+        );
+    }
 }

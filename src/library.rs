@@ -889,6 +889,18 @@ impl Library {
         self.update_playback_settings(|prefs| prefs.output_routes = routes)
     }
 
+    /// 在线音源脚本拉取的默认代理与代理池；保存时按共享偏好规则归一化。
+    pub fn set_music_source_proxies(
+        &mut self,
+        default_proxy: &str,
+        proxies: &[String],
+    ) -> Result<(), String> {
+        self.update_playback_settings(|prefs| {
+            prefs.music_source_default_proxy = default_proxy.to_owned();
+            prefs.music_source_proxies = proxies.to_vec();
+        })
+    }
+
     pub fn update_playback_settings(
         &mut self,
         update: impl FnOnce(&mut Prefs),
@@ -1870,6 +1882,16 @@ pub fn config_dir() -> PathBuf {
     }
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
+        .join("tfy-bgm-gpui")
+}
+
+/// 应用缓存目录：隔离配置时放到配置目录内，避免验证过程写入用户缓存。
+pub fn cache_dir() -> PathBuf {
+    if let Some(directory) = env::var_os("TFY_BGM_CONFIG_DIR").filter(|value| !value.is_empty()) {
+        return PathBuf::from(directory).join("cache");
+    }
+    dirs::cache_dir()
+        .unwrap_or_else(config_dir)
         .join("tfy-bgm-gpui")
 }
 
@@ -3431,8 +3453,16 @@ mod tests {
             serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
         let shared: Map<String, Value> =
             serde_json::from_value(serde_json::to_value(&canonical).unwrap()).unwrap();
-        assert_eq!(shared.len(), 38);
+        assert_eq!(shared.len(), 40);
         assert_eq!(fields["subtitleSeparationEnabled"], false);
+        assert_eq!(
+            fields["musicSourceDefaultProxy"],
+            bgm_core::prefs::DEFAULT_MUSIC_SOURCE_PROXY
+        );
+        assert_eq!(
+            fields["musicSourceProxies"],
+            serde_json::json!(bgm_core::prefs::default_music_source_proxies())
+        );
         assert!(
             shared
                 .iter()

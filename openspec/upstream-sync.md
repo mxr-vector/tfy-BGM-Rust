@@ -36,3 +36,15 @@
 - 隔离的 macOS 调试包位于 `target/macos/TFY-BGM.app`。签名验证通过，CLAP 权重 SHA-256 一致，三种分离资源逐字节一致。由签名应用通过回环接口加载 Qwen3-ASR、发现并使用随包 UVR，再将同一匿名曲目改为直识别。两个流程均成功。直识别后清除旧双轨，保留 SRT/LRC，源 WAV 校验值一致。
 - 远端完成后复核：Gitee `ls-remote` 返回 `refs/heads/bgm-tauri2` 仍为 `8a566b24ac61ab87c117a3754694a5aabb1097f5`，旧 `bgm-tfy-rust` 无结果。当前固定目标的适用业务已完成。
 - 工作状态：本轮提交均在 `sync/bgm-tauri2`，两边原 checkout 干净且保持原 HEAD，独立同步 worktree 在最终提交后干净。验证边界为真实麦克风和原生文件选择器未逐项手测，未重装已有 CosyVoice3 模型。后续增量从 `8a566b2` 比较。
+
+## 8bca9ae 同步轮（在线音源）
+
+- 对照基线：`origin/bgm-tauri2@8bca9ae`（`1.0.0-tauri`），区间 `87599da..8bca9ae`。`core/src/prefs.rs` 同步主线的字段与归一化逻辑，仅一处 rustfmt 换行差异以满足 `cargo fmt --check`；既有 macOS 测试守卫仍保留在 `audio_index.rs` 与 `library.rs`。
+- 偏好字段 `musicSourceDefaultProxy`（默认 `https://gh.llkk.cc/`）与 `musicSourceProxies`（默认 6 条池）加入共享偏好，归一化拒绝查询参数/片段、长度 >256 与非 HTTP(S)，代理池去重并截断 16 条，非法时回退默认池，字段数 38 → 40。
+- `src/music_source/` 与 `src/music_source_adaptor/` 按主线移植并去掉 Tauri `AppHandle`、asset 协议放行与应用缓存目录；使用进程级 tokio 运行时与事件通道回到 GPUI 主循环。GPUI 缓存目录在隔离配置时为 `<config>/cache/`，否则为 `~/Library/Caches/tfy-bgm-gpui/`。
+- 新增 `src/view/online_music.rs` 与主界面接入：本地/在线音源切换、在线关键词回车搜索、平台/我的收藏筛选与计数/耗时/错误、试听/顺序/随机播放、队列临时在线曲目、按需下载缓存与选择代际、解码失败清理并重取、在线收藏 `online-favorites.json`、设置页「在线音源」代理校验/保存/恢复默认/重载。本地分类横幅改为「顺序播放 / 随机播放」并持久化模式，侧栏收藏导航移除计数并支持在线收藏筛选。
+- 未移植：主线 `5085740` 的 CSP 与 asset 协议放行（GPUI 无 WebView）；`2515562` 的壁纸模式 CSS 覆盖（Tauri 前端样式）；远程封面图加载（列表使用平台色封套占位）。
+- 验证：`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo test --workspace` 通过（应用 220 passed / 8 ignored，核心 130 passed / 1 ignored）。后端单测覆盖代理轮换、脚本缓存、QuickJS 取链、LX 工作线程退出、失控定时回调超时与 Shutdown 回收、空闲定时器跨取链超时、重定向逐跳校验、收藏并发、缓存校验与路径限制；虚拟曲目淘汰覆盖队列、在线收藏、当前曲目与在途下载。
+- 联网复跑（2026-12-18 13:23:53–13:24:09 CST，`TFY_LIVE_MUSIC_PROXY=https://ghproxy.net/`）：`live_prepare_search_and_fetch` 四平台脚本就绪，搜索四平台各 20 条（370/467/536/398 ms），netease 下载 10,831,725 B（约 10.3 MiB），收藏请求链接持久化与取消通过；`live_resolve_each_platform` 中 netease（263 ms，下载 9,550,125 B / 约 9.1 MiB）与 QQ（424 ms，下载 5,807,856 B / 约 5.5 MiB）取链下载成功，kuwo 取链成功但音频地址返回 HTTP 410，kugou 取链未返回可播地址（此前一轮 QQ 发如雪下载 7,253,887 B / 约 6.9 MiB）。默认代理池在当前网络下 gh.llkk.cc 等节点超时，ghproxy.cn 返回网页，`ghproxy.net` 可用，配置可切换。
+- 原生隔离验收（`TFY_BGM_CONFIG_DIR=/tmp/tfy-online-verify/config`，1240×820 调试包）：本地/在线切换与各自搜索词保留；平台筛选计数；四平台搜索数量/耗时/失败原因；试听与队列点播/切歌（队列 80 首临时在线曲目）、按需下载缓存、快速切换只保留最后选曲、删除缓存后重新解析播放；播放栏在线收藏新增/取消、`online-favorites.json` 记录请求链接/音质/时间且本地 `favorites` 为空、重启恢复；设置页非法代理提示与保存落盘；脚本缓存落在 `<config>/cache/music-source/`。音源重载线程数：进入在线页前 8 → 加载四平台后 24（含运行时阻塞池线程）→ 设置保存触发热重载后 19 → 再次重载仍 19，无持续增长。1020×680 最小窗口与长时稳定性待补。
+- 复检补充修复：试听下载在途期间触发搜索、收藏变更、曲库重扫或移除非当前队列项时，虚拟曲目淘汰保留 `loading_key`、`pending_key` 与当前 key，且 `ListPlayReady` 先重建目标曲目再写入缓存路径，下载完成后正常开始播放；LX 每轮 JS 执行前重设 6 秒中断 deadline，定时回调死循环在 6 秒左右使取链返回超时、清理定时器并允许线程 1 秒内 Shutdown，空闲定时器跨 25 秒取链超时的 26 秒测试仍通过。

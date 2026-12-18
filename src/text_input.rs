@@ -30,6 +30,7 @@ struct EditSnapshot {
 
 pub struct TextField {
     focus_handle: FocusHandle,
+    element_id: SharedString,
     content: SharedString,
     placeholder: SharedString,
     selected_range: Range<usize>,
@@ -49,6 +50,7 @@ impl TextField {
     pub fn new(cx: &mut Context<Self>, placeholder: impl Into<SharedString>) -> Self {
         Self {
             focus_handle: cx.focus_handle().tab_index(0).tab_stop(true),
+            element_id: "text-field".into(),
             content: SharedString::default(),
             placeholder: placeholder.into(),
             selected_range: 0..0,
@@ -67,9 +69,27 @@ impl TextField {
 
     pub fn multiline(cx: &mut Context<Self>, placeholder: impl Into<SharedString>) -> Self {
         let mut field = Self::new(cx, placeholder);
+        field.element_id = "speech-script-area".into();
         field.multiline = Some(multiline::Viewport::default());
         field.history = Some(history::History::default());
         field
+    }
+
+    pub fn with_element_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.element_id = id.into();
+        self
+    }
+
+    pub fn set_placeholder(
+        &mut self,
+        placeholder: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = placeholder.into();
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder;
+            cx.notify();
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -852,11 +872,7 @@ impl gpui::Render for TextField {
             }));
         }
         gpui::div()
-            .id(if multiline {
-                "speech-script-area"
-            } else {
-                "text-field"
-            })
+            .id(self.element_id.clone())
             .w_full()
             .min_w(px(0.))
             .key_context(if multiline {
