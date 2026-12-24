@@ -77,7 +77,7 @@ let master: GainNode | null = null;
 let defaultSink: GainNode | null = null;
 let defaultSinkVolume = 1;
 let defaultSinkMuted = false;
-/** 供其它输出设备桥接的混音流；没有多设备需求时不会产生额外输出。 */
+/** 供其它输出设备桥接的混音流；按需创建，单设备场景不会挂多余节点。 */
 let mixDest: MediaStreamAudioDestinationNode | null = null;
 /** 系统音频增强（Windows）：总线上的温和压缩，关闭时为直通。 */
 let enhancer: DynamicsCompressorNode | null = null;
@@ -110,6 +110,10 @@ let muted = false;
 let loopRegion: LoopRegion | null = null;
 let autoplayBlocked: (() => void) | null = null;
 let clockFrame = 0;
+let fetchController: AbortController | null = null;
+let decodeQueue: Promise<void> = Promise.resolve();
+let webkitEngine: boolean | null = null;
+let outputRestart: Promise<void> | null = null;
 
 /** 订阅播放状态；返回取消订阅函数。 */
 export function subscribeEngine(listener: (event: EngineEvent) => void): () => void {
@@ -136,12 +140,6 @@ function ensureContext(): AudioContext | null {
   defaultSink = context.createGain();
   defaultSink.gain.value = defaultSinkMuted ? 0 : defaultSinkVolume;
   defaultSink.connect(context.destination);
-
-  // 多设备路由：把混音复制成 MediaStream，由各设备自己的 AudioContext 播放，
-  // 这样所有设备共享同一条渲染时钟，不会因多路独立播放而逐渐跑偏。
-  if (typeof context.createMediaStreamDestination === 'function') {
-    mixDest = context.createMediaStreamDestination();
-  }
 
   // 总线依次串联「音频增强 → 空间音效 → 输出」，开关只影响这一段。
   rewireOutputChain();
@@ -263,8 +261,51 @@ export function setOutputProcessing(options: {
 /** 混音流：供多输出设备桥接使用；不支持 MediaStream 的环境返回 `null`。 */
 export function getMixStream(): MediaStream | null {
   const ctx = ensureContext();
-  if (!ctx || !mixDest) return null;
+  if (!ctx || !master || !defaultSink) return null;
+  if (!mixDest) {
+    if (typeof ctx.createMediaStreamDestination !== 'function') return null;
+    // 多设备路由：把混音复制成 MediaStream，由各设备自己的 AudioContext 播放。
+    // 仅在确实配置了额外输出设备时才创建；WebKitGTK 的 MediaStream 桥接会额外
+    // 拉起一条音频管线，单设备播放时挂着它容易拖垮主输出。
+    mixDest = ctx.createMediaStreamDestination();
+    let tail: AudioNode = master;
+    if (enhancementEnabled && enhancer) tail = enhancer;
+    if (spatialEnabled && spatializer) tail = spatializer;
+    tail.connect(mixDest);
+  }
   return mixDest.stream;
+}
+
+function isWebKitEngine(): boolean {
+  if (webkitEngine !== null) return webkitEngine;
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  webkitEngine = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua);
+  return webkitEngine;
+}
+
+/**
+ * WebKitGTK / WKWebView 的 AudioContext 偶尔会在 state 仍为 running、音频图
+ * 也照常渲染的情况下丢失系统输出（静音或异常噪声）；WebKit 上游同类问题的
+ * 恢复方式是 suspend() → resume() 重建音频输出管线。Chromium 系 WebView 没有
+ * 这个缺陷，不做重启以免增加 Windows 端启动延迟。
+ */
+function restartWebKitOutput(ctx: AudioContext): Promise<void> {
+  if (!isWebKitEngine() || ctx.state !== 'running') return Promise.resolve();
+  if (!outputRestart) {
+    outputRestart = (async () => {
+      try {
+        await ctx.suspend();
+      } catch {
+        // 并发状态变化时忽略，下面统一恢复。
+      }
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => undefined);
+      }
+    })().finally(() => {
+      outputRestart = null;
+    });
+  }
+  return outputRestart;
 }
 
 /** 系统默认输出这一路的独立音量（0~1）。 */
@@ -390,23 +431,36 @@ export function startPlayback(fadeIn: number = TRANSPORT_FADE_SECONDS): void {
     startClock();
   };
 
-  if (ctx.state === 'running') {
-    start();
-    return;
-  }
-  void ctx
-    .resume()
-    .then(() => {
-      if (ctx.state === 'running') start();
-      else {
+  const resumeAndStart = () => {
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === 'running') start();
+        else {
+          autoplayBlocked?.();
+          emit('pause');
+        }
+      })
+      .catch(() => {
         autoplayBlocked?.();
         emit('pause');
-      }
-    })
-    .catch(() => {
-      autoplayBlocked?.();
-      emit('pause');
+      });
+  };
+
+  if (ctx.state === 'running') {
+    if (!isWebKitEngine()) {
+      start();
+      return;
+    }
+    // WebKit 下每次从静止状态起播前重建一次输出管线：若上一轮播放已落入
+    // 「running 但静音」的失效状态，暂停后继续 / 切歌都能在这里自愈。
+    void restartWebKitOutput(ctx).then(() => {
+      if (ctx.state === 'running') start();
+      else resumeAndStart();
     });
+    return;
+  }
+  resumeAndStart();
 }
 
 export function pausePlayback(): void {
@@ -544,10 +598,11 @@ export async function loadSource(
   }
   if (token !== loadToken) return { status: 'superseded' };
 
-  let decoded: AudioBuffer;
+  let decoded: AudioBuffer | null;
   try {
     const bytes = await blob.arrayBuffer();
-    decoded = await ctx.decodeAudioData(bytes);
+    if (token !== loadToken) return { status: 'superseded' };
+    decoded = await scheduleDecode(ctx, bytes, () => token !== loadToken);
   } catch (error) {
     if (token !== loadToken) return { status: 'superseded' };
     loading = false;
@@ -555,7 +610,7 @@ export async function loadSource(
     audioState.loadedPath = '';
     return { status: 'failed', error };
   }
-  if (token !== loadToken) return { status: 'superseded' };
+  if (!decoded || token !== loadToken) return { status: 'superseded' };
 
   loading = false;
   buffer = decoded;
@@ -567,6 +622,14 @@ export async function loadSource(
   audioState.bufferedPercent = 100;
 
   if (keepPlaying && playing) {
+    if (isWebKitEngine()) {
+      await restartWebKitOutput(ctx);
+      if (token !== loadToken) return { status: 'superseded' };
+      if (!playing) {
+        syncClock();
+        return { status: 'loaded' };
+      }
+    }
     crossfadeTo(decoded, offset, crossfade);
     startClock();
     // 交叉淡入期间播放从未中断，重新广播一次 play，让界面状态与引擎保持一致。
@@ -763,7 +826,10 @@ function stopClock(): void {
 }
 
 async function fetchTrack(path: string): Promise<Blob> {
+  // 新的加载会中断仍在进行的旧请求，避免快速切歌时堆积无用的取数/解码。
+  fetchController?.abort();
   const controller = new AbortController();
+  fetchController = controller;
   const timer = window.setTimeout(() => controller.abort(), playerConfig().loadTimeoutMs);
   try {
     const response = await fetch(assetUrl(path), { signal: controller.signal });
@@ -773,5 +839,35 @@ async function fetchTrack(path: string): Promise<Blob> {
     return blob;
   } finally {
     window.clearTimeout(timer);
+    if (fetchController === controller) fetchController = null;
   }
+}
+
+/**
+ * 串行执行 decodeAudioData 并在排队期间丢弃已过期请求：快速切歌会连续触发
+ * 多次加载，并发/多余的整曲解码既浪费内存，也容易让 WebKitGTK 的音频输出
+ * 管线进入异常状态。被取代的加载在排队时直接跳过解码。
+ */
+function scheduleDecode(
+  ctx: AudioContext,
+  bytes: ArrayBuffer,
+  stale: () => boolean,
+): Promise<AudioBuffer | null> {
+  const result = decodeQueue.then(async () => {
+    if (stale()) return null;
+    return ctx.decodeAudioData(bytes);
+  });
+  decodeQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !context) return;
+    // 从最小化 / 后台返回时 WebKit 可能已停掉音频输出但仍保持 running。
+    void restartWebKitOutput(context);
+  });
 }
