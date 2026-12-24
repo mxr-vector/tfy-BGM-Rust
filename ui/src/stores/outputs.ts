@@ -16,6 +16,7 @@ import type { OutputDevice, OutputRoute, Prefs } from '@/lib/types';
 import {
   getAudioContext,
   getMixStream,
+  releaseMixStream,
   setDefaultOutput,
   subscribeEngine,
 } from './audio-engine';
@@ -213,6 +214,7 @@ async function runApply(): Promise<void> {
     if (!routes.some((route) => route.deviceId === id && route.enabled)) closeSink(id);
   }
 
+  if (sinks.size === 0) releaseMixStream();
   outputsState.routed = sinks.size;
   outputsState.routeError = errors.join('；');
   // 只有明确的能力缺失才把 supported 降级；该标记不会被一次成功的 apply 重新置真。

@@ -276,6 +276,21 @@ export function getMixStream(): MediaStream | null {
   return mixDest.stream;
 }
 
+/** 释放混音桥接：关闭最后一个额外输出设备后断开并清空，回到单设备直连状态。 */
+export function releaseMixStream(): void {
+  if (!mixDest) return;
+  let tail: AudioNode | null = master;
+  if (enhancementEnabled && enhancer) tail = enhancer;
+  if (spatialEnabled && spatializer) tail = spatializer;
+  try {
+    tail?.disconnect(mixDest);
+  } catch {
+    // 尚未建立连接时 disconnect 可能抛错，忽略即可。
+  }
+  for (const track of mixDest.stream.getAudioTracks()) track.stop();
+  mixDest = null;
+}
+
 function isWebKitEngine(): boolean {
   if (webkitEngine !== null) return webkitEngine;
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
@@ -290,21 +305,28 @@ function isWebKitEngine(): boolean {
  * 这个缺陷，不做重启以免增加 Windows 端启动延迟。
  */
 function restartWebKitOutput(ctx: AudioContext): Promise<void> {
-  if (!isWebKitEngine() || ctx.state !== 'running') return Promise.resolve();
-  if (!outputRestart) {
-    outputRestart = (async () => {
-      try {
-        await ctx.suspend();
-      } catch {
-        // 并发状态变化时忽略，下面统一恢复。
-      }
-      if (ctx.state === 'suspended') {
-        await ctx.resume().catch(() => undefined);
-      }
-    })().finally(() => {
-      outputRestart = null;
-    });
-  }
+  if (!isWebKitEngine()) return Promise.resolve();
+  if (outputRestart) return outputRestart;
+  const initialState = ctx.state;
+  if (initialState === 'closed') return Promise.resolve();
+
+  outputRestart = (async () => {
+    if (initialState !== 'running') {
+      // 可能被后台或系统中断挂起：先恢复，再重建输出管线。
+      await ctx.resume().catch(() => undefined);
+      if (ctx.state !== 'running') return;
+    }
+    try {
+      await ctx.suspend();
+    } catch {
+      // 并发状态变化时忽略，下面统一恢复。
+    }
+    if (ctx.state !== 'running') {
+      await ctx.resume().catch(() => undefined);
+    }
+  })().finally(() => {
+    outputRestart = null;
+  });
   return outputRestart;
 }
 
@@ -465,6 +487,7 @@ export function startPlayback(fadeIn: number = TRANSPORT_FADE_SECONDS): void {
 
 export function pausePlayback(): void {
   if (!playing) return;
+  playbackEpoch += 1;
   offset = currentTime();
   playing = false;
 
@@ -612,6 +635,13 @@ export async function loadSource(
   }
   if (!decoded || token !== loadToken) return { status: 'superseded' };
 
+  // WebKit 下交叉淡入前先重建输出管线。此时先不改写 buffer / offset / loading，
+  // 让等待期间的时钟、暂停、seek 与旧曲自然结束都看到完整一致的旧曲状态。
+  if (keepPlaying && playing && isWebKitEngine()) {
+    await restartWebKitOutput(ctx);
+    if (token !== loadToken) return { status: 'superseded' };
+  }
+
   loading = false;
   buffer = decoded;
   loadedPath = path;
@@ -622,14 +652,6 @@ export async function loadSource(
   audioState.bufferedPercent = 100;
 
   if (keepPlaying && playing) {
-    if (isWebKitEngine()) {
-      await restartWebKitOutput(ctx);
-      if (token !== loadToken) return { status: 'superseded' };
-      if (!playing) {
-        syncClock();
-        return { status: 'loaded' };
-      }
-    }
     crossfadeTo(decoded, offset, crossfade);
     startClock();
     // 交叉淡入期间播放从未中断，重新广播一次 play，让界面状态与引擎保持一致。
@@ -638,8 +660,8 @@ export async function loadSource(
   }
 
   // 未走交叉淡出的路径（关闭淡入淡出 / 原本暂停 / 上一首自然播完）在解码完成后
-  // 按调用方的 autoplay 意图播放；交叉淡出路径若中途被暂停则保持暂停。
-  if (shouldAutoplay && !keepPlaying && epoch === playbackEpoch) {
+  // 按调用方的 autoplay 意图播放；交叉淡出路径若中途被用户暂停则 epoch 已变化，保持暂停。
+  if (shouldAutoplay && epoch === playbackEpoch && !playing) {
     startPlayback(fadeInSeconds > 0.05 ? clamp(fadeInSeconds, 0, 12) : TRANSPORT_FADE_SECONDS);
   } else {
     syncClock();
@@ -650,6 +672,8 @@ export async function loadSource(
 /** 停止播放并释放当前曲目；下一次 `loadSource` 会从干净状态开始。 */
 export function unloadSource(): void {
   loadToken += 1;
+  fetchController?.abort();
+  fetchController = null;
   playing = false;
   loading = false;
   stopSource();
