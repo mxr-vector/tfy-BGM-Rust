@@ -5290,7 +5290,7 @@ dependencies = [
 
 [[package]]
 name = "tfy-bgm"
-version = "1.0.0-tauri"
+version = "1.0.0-tauri2"
 dependencies = [
  "anyhow",
  "axum",
